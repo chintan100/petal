@@ -98,7 +98,6 @@ public final class AppModel {
     @ObservationIgnored @Dependency(\.localCleanupClient) var localCleanupClient
     @ObservationIgnored @Dependency(\.cloudCleanupClient) var cloudCleanupClient
     @ObservationIgnored @Dependency(\.shortcutClient) var shortcutClient
-    @ObservationIgnored @Dependency(\.recordingShortcut) var recordingShortcutClient
     @ObservationIgnored @Dependency(\.pasteShortcut) var pasteShortcut
     @ObservationIgnored @Dependency(\.windowClient) var windowClient
     @ObservationIgnored @Dependency(\.playbackDuckingClient) var playbackDuckingClient
@@ -408,6 +407,9 @@ public final class AppModel {
         }
         model.onShortcutRecorded = { [weak self] in
             self?.shortcutRecorded()
+        }
+        model.suspendShortcuts = { [weak self] in
+            self?.suspendShortcuts()
         }
         onboardingModel = model
     }
