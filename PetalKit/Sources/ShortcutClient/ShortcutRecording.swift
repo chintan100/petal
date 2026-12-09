@@ -31,6 +31,7 @@ struct ShortcutRecording: Equatable, Sendable {
     }
 
     private let action: ShortcutAction
+    private let settings: ShortcutSettings
     private let doubleTapInterval: TimeInterval
 
     private var held = HeldModifiers()
@@ -39,8 +40,14 @@ struct ShortcutRecording: Equatable, Sendable {
     private var refusal: Refusal?
     private var outcome: Outcome?
 
-    init(action: ShortcutAction, keysDown: Set<KeyCode>, doubleTapInterval: TimeInterval = ShortcutTrigger.doubleTapInterval) {
+    init(
+        for action: ShortcutAction,
+        in settings: ShortcutSettings,
+        keysDown: Set<KeyCode>,
+        doubleTapInterval: TimeInterval = ShortcutTrigger.doubleTapInterval
+    ) {
         self.action = action
+        self.settings = settings
         self.doubleTapInterval = doubleTapInterval
         takenKeys = TakenKeys(keysDown: keysDown)
     }
@@ -191,7 +198,7 @@ struct ShortcutRecording: Equatable, Sendable {
     private mutating func finish(_ trigger: ShortcutTrigger) {
         if trigger.onePress.key == nil, takenKeys.isAnyDown {
             refuse(.keyTaken)
-        } else if let refusal = action.refusal(of: trigger) {
+        } else if let refusal = settings.refusal(of: trigger, for: action) {
             refuse(.trigger(refusal))
         } else {
             attempt = .none

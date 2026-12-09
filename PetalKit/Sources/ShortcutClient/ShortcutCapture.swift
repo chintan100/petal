@@ -29,7 +29,12 @@ final class ShortcutCapture {
 
     var isListening: Bool { phase.isListening }
 
-    func begin(for action: ShortcutAction, suspend: () -> ShortcutSuspension?, store: @escaping (ShortcutTrigger) -> Void) {
+    func begin(
+        for action: ShortcutAction,
+        in settings: ShortcutSettings,
+        suspend: () -> ShortcutSuspension?,
+        store: @escaping (ShortcutTrigger) -> Void
+    ) {
         guard !isListening else { return }
         removeMonitorAndEndPause()
         suspension = suspend()
@@ -38,7 +43,7 @@ final class ShortcutCapture {
             guard let self else { return event }
             return handle(event)
         }
-        apply(ShortcutRecording(action: action, keysDown: keysDown()))
+        apply(ShortcutRecording(for: action, in: settings, keysDown: keysDown()))
         poll = Task { [weak self, clock] in
             while (try? await clock.sleep(for: .milliseconds(10))) != nil, !Task.isCancelled, let self {
                 self.pollKeyboard()

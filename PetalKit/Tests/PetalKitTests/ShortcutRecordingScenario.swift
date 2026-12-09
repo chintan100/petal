@@ -8,17 +8,20 @@ import Testing
 struct RecordingScenario: CustomTestStringConvertible, Sendable {
     var testDescription: String
     var action: ShortcutAction
+    var settings: ShortcutSettings
     var doubleTapInterval: TimeInterval
     var steps: [RecordingStep]
 
     init(
         _ name: String,
         for action: ShortcutAction = .dictate,
+        beside settings: ShortcutSettings = ShortcutSettings(),
         doubleTapInterval: TimeInterval = ShortcutTrigger.doubleTapInterval,
         _ steps: [RecordingStep]
     ) {
         testDescription = name
         self.action = action
+        self.settings = settings
         self.doubleTapInterval = doubleTapInterval
         self.steps = steps
     }
@@ -29,7 +32,7 @@ struct RecordingScenario: CustomTestStringConvertible, Sendable {
         for (index, step) in steps.enumerated() {
             if step.expected != nil, recording == nil {
                 recording = ShortcutRecording(
-                    action: action, keysDown: readsKeyState ? keyboard.keysDown : [], doubleTapInterval: doubleTapInterval
+                    for: action, in: settings, keysDown: readsKeyState ? keyboard.keysDown : [], doubleTapInterval: doubleTapInterval
                 )
             }
             let event = step.action.event(on: &keyboard, at: step.time)

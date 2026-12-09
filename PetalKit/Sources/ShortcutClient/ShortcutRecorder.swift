@@ -6,21 +6,24 @@ import SwiftUI
 public struct ShortcutRecorder: View {
     @Binding private var setting: ShortcutSetting
     private let action: ShortcutAction
+    private let others: ShortcutSettings
     private let suspend: @MainActor () -> ShortcutSuspension?
     @State private var capture = ShortcutCapture()
 
     public init(
         setting: Binding<ShortcutSetting>,
-        for action: ShortcutAction = .dictate,
+        for action: ShortcutAction,
+        among others: ShortcutSettings,
         suspend: @escaping @MainActor () -> ShortcutSuspension?
     ) {
         _setting = setting
         self.action = action
+        self.others = others
         self.suspend = suspend
     }
 
     public var body: some View {
-        let face = RecorderFace(trigger: action.acceptedTrigger(in: setting), phase: capture.phase) { $0.keyCaps }
+        let face = RecorderFace(for: action, in: settings, phase: capture.phase) { $0.keyCaps }
         ZStack {
             CaptureResponder(capture: capture, isListening: capture.isListening)
                 .frame(width: 0, height: 0)
@@ -110,7 +113,13 @@ public struct ShortcutRecorder: View {
     }
 
     private func record() {
-        capture.begin(for: action, suspend: suspend) { setting = .on($0) }
+        capture.begin(for: action, in: settings, suspend: suspend) { setting = .on($0) }
+    }
+
+    var settings: ShortcutSettings {
+        var settings = others
+        settings[action] = setting
+        return settings
     }
 }
 
@@ -159,8 +168,8 @@ struct RecorderFace: Equatable {
     var trailing: Trailing?
     var hint: ShortcutRecording.Refusal?
 
-    init(trigger: ShortcutTrigger?, phase: ShortcutCapture.Phase, keyCaps: (ShortcutTrigger) -> [String]) {
-        switch (phase, trigger) {
+    init(for action: ShortcutAction, in settings: ShortcutSettings, phase: ShortcutCapture.Phase, keyCaps: (ShortcutTrigger) -> [String]) {
+        switch (phase, settings.service(of: action).trigger) {
         case let (.listening(recording), _):
             trailing = .cancel
             switch recording.status {

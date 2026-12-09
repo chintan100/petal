@@ -20,7 +20,7 @@ public enum ShortcutRefusal: Hashable, Sendable {
     case alsoFires(ShortcutAction)
 }
 
-public extension ShortcutAction {
+extension ShortcutAction {
     func refusal(of trigger: ShortcutTrigger) -> ShortcutRefusal? {
         switch self {
         case .dictate:
@@ -29,10 +29,6 @@ public extension ShortcutAction {
         case .pasteLast:
             return trigger.refusalForAnIrreversibleAction
         }
-    }
-
-    func acceptedTrigger(in setting: ShortcutSetting) -> ShortcutTrigger? {
-        setting.trigger.flatMap { refusal(of: $0) == nil ? $0 : nil }
     }
 }
 

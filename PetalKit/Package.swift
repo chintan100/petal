@@ -163,7 +163,7 @@ let package = Package(
                 .shared, .ui, .modelDownloadFeature, .permissionsClient, .historyClient,
                 .windowClient, .foundationModelClient, .soundClient, .shortcutClient,
                 .logClient, .playbackDuckingClient, .localCleanupClient, .cloudCleanupClient,
-                .systemContextClient, .cloudCleanupFeature, .keyboardShortcuts,
+                .systemContextClient, .cloudCleanupFeature,
                 "Onboarding", "RouterFeature", "AudioClient", "PasteClient", "KeyboardClient",
                 "FloatingCapsuleClient", "TranscriptionClient",
             ]

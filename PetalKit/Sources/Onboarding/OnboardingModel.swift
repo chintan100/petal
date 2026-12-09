@@ -106,7 +106,7 @@ public final class OnboardingModel {
         case .welcome, .historyRetention: false
         case .cleanup: cleanupDownload.state.isActive
         case .model: selectedModelOption == nil
-        case .shortcut: ShortcutAction.dictate.acceptedTrigger(in: shortcut) == nil
+        case .shortcut: shortcutSettings.service(of: .dictate).trigger == nil
         case .microphone: false
         case .accessibility: false
         case .download: modelDownloadViewModel.state.isActive
@@ -165,6 +165,7 @@ public final class OnboardingModel {
 
     @ObservationIgnored @Dependency(\.soundClient) private var soundClient
     @ObservationIgnored @Shared(.pushToTalkShortcut) private var pushToTalkShortcut: ShortcutSetting
+    @ObservationIgnored @Shared(.pasteLastTranscriptionShortcut) private var pasteLastTranscriptionShortcut: ShortcutSetting
     @ObservationIgnored @Dependency(\.date.now) private var now
     @ObservationIgnored private var lastPageTransitionDate: Date?
     @ObservationIgnored private let isPreviewMode: Bool
@@ -204,12 +205,16 @@ public final class OnboardingModel {
         cleanupModel.isLocal && !cleanupDownload.state.isDownloaded
     }
 
-    public var shortcut: ShortcutSetting {
-        get { pushToTalkShortcut }
-        set {
-            $pushToTalkShortcut.withLock { $0 = newValue }
-            onShortcutRecorded?()
+    public var shortcutSettings: ShortcutSettings {
+        ShortcutSettings(dictate: pushToTalkShortcut, pasteLast: pasteLastTranscriptionShortcut)
+    }
+
+    public func storeShortcut(_ setting: ShortcutSetting, for action: ShortcutAction) {
+        switch action {
+        case .dictate: $pushToTalkShortcut.withLock { $0 = setting }
+        case .pasteLast: $pasteLastTranscriptionShortcut.withLock { $0 = setting }
         }
+        onShortcutRecorded?()
     }
 
     func welcomeAppeared() async {

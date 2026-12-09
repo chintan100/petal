@@ -1,6 +1,5 @@
 import Foundation
 import KeyboardClient
-import KeyboardShortcuts
 import Shared
 import ShortcutClient
 import UI
@@ -330,28 +329,23 @@ extension AppModel {
         logClient.debug("AppModel", reason)
     }
 
-    func serveShortcuts() {
-        guard !isPreviewMode else { return }
-        let trigger = shortcutSuspensions > 0 ? nil : ShortcutAction.dictate.acceptedTrigger(in: pushToTalkShortcut)
-        shortcutClient.serve(trigger.map { [.dictate: $0] } ?? [:], accessibilityAuthorized)
+    var shortcutSettings: ShortcutSettings {
+        ShortcutSettings(dictate: pushToTalkShortcut, pasteLast: pasteLastTranscriptionShortcut)
     }
 
-    func shortcutRecorded() {
+    func serveShortcuts() {
         guard !isPreviewMode else { return }
-        pasteShortcut.yield(to: pushToTalkShortcut)
-        serveShortcuts()
+        shortcutClient.serve(shortcutSuspensions > 0 ? [:] : shortcutSettings.served, accessibilityAuthorized)
     }
 
     func suspendShortcuts() -> ShortcutSuspension {
         guard !isPreviewMode else { return ShortcutSuspension {} }
         shortcutSuspensions += 1
-        if shortcutSuspensions == 1 { pasteShortcut.setEnabled(false) }
         serveShortcuts()
         return ShortcutSuspension { [weak self] in
             guard let self else { return }
             shortcutSuspensions -= 1
             serveShortcuts()
-            if shortcutSuspensions == 0 { pasteShortcut.setEnabled(true) }
         }
     }
 
@@ -364,25 +358,17 @@ extension AppModel {
         }
     }
 
-    private func handleShortcutEvent(_ event: ShortcutEvent) async {
+    func handleShortcutEvent(_ event: ShortcutEvent) async {
         switch event {
         case let .pressed(.dictate, time): await pushToTalkKeyDown(at: time)
         case let .released(.dictate, time): await pushToTalkKeyUp(at: time)
         case .abandoned(.dictate): await pushToTalkAbandoned()
-        case .pressed(.pasteLast, _), .released(.pasteLast, _), .abandoned(.pasteLast): break
+        case .pressed(.pasteLast, _): await pasteLastTranscription()
+        case .released(.pasteLast, _), .abandoned(.pasteLast): break
         }
     }
 
-    func listenForPasteLastTranscriptionShortcut() {
-        guard !isPreviewMode else { return }
-        pasteLastTranscriptionTask = Task { [weak self] in
-            for await _ in KeyboardShortcuts.events(.keyDown, for: .pasteLastTranscription) {
-                await self?.pasteLastTranscriptionKeyDown()
-            }
-        }
-    }
-
-    private func pasteLastTranscriptionKeyDown() async {
+    private func pasteLastTranscription() async {
         guard sessionState != .recording, !isRecordingLifecycleBusy, let lastTranscript else { return }
         if await pasteClient.paste(lastTranscript, restoreClipboardAfterPaste) == .copiedOnly {
             await postPasteFallbackNotification()

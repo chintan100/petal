@@ -168,7 +168,7 @@ private struct Gesture: CustomStringConvertible {
         var keyboard = ShortcutKeyboard()
         for key in heldFromStart { _ = keyboard.press(key, at: 0) }
         func keysDown() -> Set<KeyCode> { readingKeyState ? keyboard.keysDown : [] }
-        var recording = ShortcutRecording(action: .dictate, keysDown: keysDown())
+        var recording = ShortcutRecording(for: .dictate, in: ShortcutSettings(), keysDown: keysDown())
         var statuses: [ShortcutRecording.Status] = []
         var modifierHeld: [Bool] = []
         for (index, step) in steps.enumerated() {
@@ -203,7 +203,7 @@ private struct Gesture: CustomStringConvertible {
             guard let keyStateLag else { return [] }
             return history.last { $0.time <= time - keyStateLag }?.keysDown ?? []
         }
-        var recording = ShortcutRecording(action: .dictate, keysDown: [])
+        var recording = ShortcutRecording(for: .dictate, in: ShortcutSettings(), keysDown: [])
         var nextPoll = pollPhase
         func run(until time: TimeInterval) {
             while true {

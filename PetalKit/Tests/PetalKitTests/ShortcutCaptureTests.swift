@@ -91,6 +91,18 @@ struct ShortcutCaptureTests {
     }
 
     @Test
+    func `a capture refuses a trigger that the other action's shortcut holds, and stores nothing`() {
+        var keyboard = EventKeyboard()
+        capture.begin(for: .pasteLast, in: ShortcutSettings(dictate: .on(optionSpace)), suspend: pauses.begin, store: stored.append)
+
+        _ = capture.handle(keyboard.press(.leftOption, at: start))
+        _ = capture.handle(keyboard.keyDown(kVK_Space, at: start + 0.1))
+
+        #expect(listeningStatus == .refused(.trigger(.alsoFires(.dictate))))
+        #expect(stored.triggers == [])
+    }
+
+    @Test
     func `a lone letter stores nothing and leaves the capture open, and Escape then cancels it`() {
         let keyboard = EventKeyboard()
         begin()
@@ -174,7 +186,7 @@ struct ShortcutCaptureTests {
     func `a capture that is released in the middle of a recording ends its pause`() {
         var keyboard = EventKeyboard()
         var capture: ShortcutCapture? = withDependencies { $0.continuousClock = clock } operation: { ShortcutCapture() }
-        capture?.begin(for: .dictate, suspend: pauses.begin, store: stored.append)
+        capture?.begin(for: .dictate, in: ShortcutSettings(), suspend: pauses.begin, store: stored.append)
         _ = capture?.handle(keyboard.press(.leftOption, at: start))
         #expect(pauses.active == 1)
 
@@ -227,7 +239,7 @@ struct ShortcutCaptureTests {
     func `a click on the checkmark right after a recording keeps the shortcut`() {
         var keyboard = EventKeyboard()
         let setting = SettingStore(.off)
-        capture.begin(for: .dictate, suspend: pauses.begin) { setting.binding.wrappedValue = .on($0) }
+        capture.begin(for: .dictate, in: ShortcutSettings(), suspend: pauses.begin) { setting.binding.wrappedValue = .on($0) }
         _ = capture.handle(keyboard.press(.function, at: start))
         _ = capture.handle(keyboard.release(.function, at: start + 0.1))
         capture.advance(to: start + 0.6)
@@ -267,7 +279,7 @@ struct ShortcutCaptureTests {
     }
 
     private func face(showing setting: ShortcutSetting) -> RecorderFace {
-        RecorderFace(trigger: ShortcutAction.dictate.acceptedTrigger(in: setting), phase: capture.phase) { _ in [] }
+        RecorderFace(for: .dictate, in: ShortcutSettings(dictate: setting), phase: capture.phase) { _ in [] }
     }
 
     private var listeningStatus: ShortcutRecording.Status? {
@@ -275,7 +287,7 @@ struct ShortcutCaptureTests {
     }
 
     private func begin() {
-        capture.begin(for: .dictate, suspend: pauses.begin, store: stored.append)
+        capture.begin(for: .dictate, in: ShortcutSettings(), suspend: pauses.begin, store: stored.append)
     }
 }
 
@@ -416,7 +428,7 @@ struct ShortcutCaptureKeyStateTests {
     @Test
     func `the poll stops when the capture is released`() async {
         var capture: ShortcutCapture? = Self.makeCapture(keyboardState: keyboardState, clock: clock)
-        capture?.begin(for: .dictate, suspend: pauses.begin, store: stored.append)
+        capture?.begin(for: .dictate, in: ShortcutSettings(), suspend: pauses.begin, store: stored.append)
         await untilAsleep(clock)
         let readAtBegin = keyboardState.reads
         await clock.advance(by: .milliseconds(10))
@@ -477,7 +489,7 @@ struct ShortcutCaptureKeyStateTests {
     }
 
     private func begin() {
-        capture.begin(for: .dictate, suspend: pauses.begin, store: stored.append)
+        capture.begin(for: .dictate, in: ShortcutSettings(), suspend: pauses.begin, store: stored.append)
     }
 
     private static func makeCapture(keyboardState: KeyboardState, clock: TestClock<Duration>) -> ShortcutCapture {
@@ -503,7 +515,7 @@ struct ShortcutCaptureLifetimeTests {
         window.isReleasedWhenClosed = false
         responder = CaptureResponderView(capture: capture)
         window.contentView?.addSubview(responder)
-        capture.begin(for: .dictate, suspend: pauses.begin, store: stored.append)
+        capture.begin(for: .dictate, in: ShortcutSettings(), suspend: pauses.begin, store: stored.append)
         window.makeFirstResponder(responder)
     }
 
@@ -545,7 +557,7 @@ struct ShortcutCaptureLifetimeTests {
         capture.cancel()
         #expect(!responder.acceptsFirstResponder)
 
-        capture.begin(for: .dictate, suspend: pauses.begin, store: stored.append)
+        capture.begin(for: .dictate, in: ShortcutSettings(), suspend: pauses.begin, store: stored.append)
         #expect(responder.acceptsFirstResponder)
     }
 

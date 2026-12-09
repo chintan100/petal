@@ -20,7 +20,12 @@ struct ShortcutPage: View {
 
             Spacer()
 
-            ShortcutRecorder(setting: $model.shortcut, suspend: { model.suspendShortcuts?() })
+            ShortcutRecorder(
+                setting: Binding { model.shortcutSettings.dictate } set: { model.storeShortcut($0, for: .dictate) },
+                for: .dictate,
+                among: model.shortcutSettings,
+                suspend: { model.suspendShortcuts?() }
+            )
                 .scaleEffect(2.0)
                 .slideIn(active: isAnimating, delay: 0.5)
 

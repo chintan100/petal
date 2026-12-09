@@ -31,7 +31,7 @@ public struct ShortcutSettings: Hashable, Sendable {
     }
 
     public func service(of action: ShortcutAction) -> ShortcutService {
-        guard let trigger = action.acceptedTrigger(in: self[action]) else { return .off }
+        guard let trigger = self[action].trigger, action.refusal(of: trigger) == nil else { return .off }
         let winner = ShortcutAction.allCases.first { other in
             guard other.outranks(action), case let .served(served) = service(of: other) else { return false }
             return served.conflicts(with: trigger)

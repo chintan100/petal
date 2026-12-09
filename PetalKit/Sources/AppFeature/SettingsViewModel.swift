@@ -41,6 +41,7 @@ public final class SettingsViewModel {
     @ObservationIgnored @Shared(.pushToTalkThreshold) public var pushToTalkThreshold: PushToTalkThreshold
     @ObservationIgnored @Shared(.shortcutActivation) public var shortcutActivation: ShortcutActivation
     @ObservationIgnored @Shared(.pushToTalkShortcut) private var pushToTalkShortcut: ShortcutSetting
+    @ObservationIgnored @Shared(.pasteLastTranscriptionShortcut) private var pasteLastTranscriptionShortcut: ShortcutSetting
     @ObservationIgnored @Shared(.selectedAudioInputDeviceID) private var selectedAudioInputDeviceID
     public var microphoneAuthorized: Bool { appModel.microphoneAuthorized }
     public var accessibilityAuthorized: Bool { appModel.accessibilityAuthorized }
@@ -71,13 +72,17 @@ public final class SettingsViewModel {
 
     public var logFileURL: URL? { logClient.logFileURL() }
 
-    public var shortcut: ShortcutSetting {
-        get { pushToTalkShortcut }
-        set {
-            $pushToTalkShortcut.withLock { $0 = newValue }
-            appModel.shortcutRecorded()
-            readShortcutNotice()
+    public var shortcutSettings: ShortcutSettings {
+        ShortcutSettings(dictate: pushToTalkShortcut, pasteLast: pasteLastTranscriptionShortcut)
+    }
+
+    public func storeShortcut(_ setting: ShortcutSetting, for action: ShortcutAction) {
+        switch action {
+        case .dictate: $pushToTalkShortcut.withLock { $0 = setting }
+        case .pasteLast: $pasteLastTranscriptionShortcut.withLock { $0 = setting }
         }
+        appModel.serveShortcuts()
+        readShortcutNotice()
     }
 
     public func suspendShortcuts() -> ShortcutSuspension {
@@ -96,7 +101,7 @@ public final class SettingsViewModel {
     private func readShortcutNotice() {
         let shortcuts = appModel.shortcutClient
         let notice = ShortcutNotice(ShortcutFacts(
-            trigger: ShortcutAction.dictate.acceptedTrigger(in: pushToTalkShortcut),
+            trigger: shortcutSettings.service(of: .dictate).trigger,
             health: shortcuts.health()[.dictate],
             isSecureInputEnabled: shortcuts.isSecureInputEnabled(),
             globeKeyAction: shortcuts.globeKeyAction()
@@ -344,9 +349,5 @@ public final class SettingsViewModel {
 
     public func deleteHistoryEntry(_ entry: TranscriptHistoryEntry) {
         appModel.deleteTranscriptHistoryButtonTapped(entry.id)
-    }
-
-    public func pasteLastTranscriptionShortcutRecorded() {
-        appModel.shortcutRecorded()
     }
 }

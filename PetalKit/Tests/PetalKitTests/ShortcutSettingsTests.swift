@@ -87,6 +87,14 @@ struct ShortcutSettingsTests {
     }
 
     @Test
+    func `an action whose setting is off is off`() {
+        for action in ShortcutAction.allCases {
+            #expect(ShortcutSettings().service(of: action) == .off, "\(action)")
+        }
+        #expect(ShortcutSettings().served == [:])
+    }
+
+    @Test
     func `a stored trigger that its action refuses is off, and the trigger of the other action is served`() {
         let refusedByHand = ShortcutSettings(dictate: .on(spaceAlone), pasteLast: .on(optionAlone))
         #expect(refusedByHand.served == [:])

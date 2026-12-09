@@ -9,7 +9,6 @@ import Foundation
 import HistoryClient
 import IssueReporting
 import KeyboardClient
-import KeyboardShortcuts
 import LogClient
 import Observation
 import ModelDownloadFeature
@@ -52,6 +51,7 @@ public final class AppModel {
     @ObservationIgnored @Shared(.showLiveTranscript) var showLiveTranscript
     @ObservationIgnored @Shared(.duckSystemAudioDuringRecording) var duckSystemAudioDuringRecording
     @ObservationIgnored @Shared(.pushToTalkShortcut) var pushToTalkShortcut: ShortcutSetting
+    @ObservationIgnored @Shared(.pasteLastTranscriptionShortcut) var pasteLastTranscriptionShortcut: ShortcutSetting
     @ObservationIgnored @Shared(.transcriptHistoryDays) var transcriptHistoryDays: [TranscriptHistoryDay]
     @ObservationIgnored @Shared(.modelCatalog) var modelCatalog: IdentifiedArrayOf<ModelCatalogEntry>
     @ObservationIgnored @Shared(.cleanupRoutes) var cleanupRoutes: IdentifiedArrayOf<CleanupRoute>
@@ -99,7 +99,6 @@ public final class AppModel {
     @ObservationIgnored @Dependency(\.localCleanupClient) var localCleanupClient
     @ObservationIgnored @Dependency(\.cloudCleanupClient) var cloudCleanupClient
     @ObservationIgnored @Dependency(\.shortcutClient) var shortcutClient
-    @ObservationIgnored @Dependency(\.pasteShortcut) var pasteShortcut
     @ObservationIgnored @Dependency(\.windowClient) var windowClient
     @ObservationIgnored @Dependency(\.playbackDuckingClient) var playbackDuckingClient
     @ObservationIgnored @Dependency(\.systemContextClient) var systemContextClient
@@ -117,7 +116,6 @@ public final class AppModel {
     @ObservationIgnored var warmupTask: Task<Void, Never>?
     @ObservationIgnored var gpuKeepWarmTask: Task<Void, Never>?
     @ObservationIgnored var cleanupWarmupTask: Task<Void, Never>?
-    @ObservationIgnored var pasteLastTranscriptionTask: Task<Void, Never>?
     @ObservationIgnored var shortcutEventsTask: Task<Void, Never>?
     @ObservationIgnored var shortcutSuspensions = 0
     @ObservationIgnored var isShowingMiniDownload = false
@@ -261,7 +259,6 @@ public final class AppModel {
         }
         listenForShortcutEvents()
         serveShortcuts()
-        listenForPasteLastTranscriptionShortcut()
         registerKeyboardMonitor()
         startPermissionMonitoring()
         Task { await bootstrapHistory() }
@@ -409,7 +406,7 @@ public final class AppModel {
             self?.minimizeToMiniDownload()
         }
         model.onShortcutRecorded = { [weak self] in
-            self?.shortcutRecorded()
+            self?.serveShortcuts()
         }
         model.suspendShortcuts = { [weak self] in
             self?.suspendShortcuts()
@@ -600,7 +597,6 @@ public final class AppModel {
         gpuKeepWarmTask?.cancel()
         cleanupWarmupTask?.cancel()
         permissionMonitorTask?.cancel()
-        pasteLastTranscriptionTask?.cancel()
         shortcutEventsTask?.cancel()
     }
 }

@@ -1,5 +1,5 @@
 import Carbon.HIToolbox
-import Shared
+@testable import Shared
 import Testing
 
 struct ShortcutActionTests {
@@ -30,7 +30,6 @@ struct ShortcutActionTests {
     func `each action accepts a chord with a modifier, a key that may stand alone, and that key pressed twice`(trigger: ShortcutTrigger) {
         for action in ShortcutAction.allCases {
             #expect(action.refusal(of: trigger) == nil, "\(action)")
-            #expect(action.acceptedTrigger(in: .on(trigger)) == trigger, "\(action)")
         }
     }
 
@@ -45,9 +44,7 @@ struct ShortcutActionTests {
     ])
     func `dictation accepts a press without a key, and paste refuses it because it needs a key`(trigger: ShortcutTrigger) {
         #expect(ShortcutAction.dictate.refusal(of: trigger) == nil)
-        #expect(ShortcutAction.dictate.acceptedTrigger(in: .on(trigger)) == trigger)
         #expect(ShortcutAction.pasteLast.refusal(of: trigger) == .needsKey)
-        #expect(ShortcutAction.pasteLast.acceptedTrigger(in: .on(trigger)) == nil)
     }
 
     @Test(arguments: [
@@ -68,7 +65,6 @@ struct ShortcutActionTests {
     func `each action refuses one press of a typing or editing key, alone or with Shift, because it needs a modifier`(trigger: ShortcutTrigger) {
         for action in ShortcutAction.allCases {
             #expect(action.refusal(of: trigger) == .needsModifier, "\(action)")
-            #expect(action.acceptedTrigger(in: .on(trigger)) == nil, "\(action)")
         }
     }
 
@@ -78,14 +74,6 @@ struct ShortcutActionTests {
 
         #expect(ShortcutAction.dictate.refusal(of: trigger) == nil)
         #expect(ShortcutAction.pasteLast.refusal(of: trigger) == .needsModifier)
-        #expect(ShortcutAction.pasteLast.acceptedTrigger(in: .on(trigger)) == nil)
-    }
-
-    @Test
-    func `an action has no trigger while its setting is off`() {
-        for action in ShortcutAction.allCases {
-            #expect(action.acceptedTrigger(in: .off) == nil, "\(action)")
-        }
     }
 
     @Test(arguments: ShortcutAction.allCases)

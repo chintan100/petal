@@ -39,6 +39,27 @@ struct ShortcutRecordingTests {
         scenario.run()
     }
 
+    @Test(arguments: conflicts)
+    func `each recorder refuses a trigger that one gesture fires with the shortcut of the other action, and keeps listening`(scenario: RecordingScenario) {
+        scenario.run()
+    }
+
+    @Test(arguments: neighbours)
+    func `each recorder takes a trigger that a press of the other action's shortcut can avoid`(scenario: RecordingScenario) {
+        scenario.run()
+    }
+
+    @Test
+    func `the paste recorder ignores a stored dictation shortcut that dictation refuses`() {
+        let settings = ShortcutSettings(dictate: spaceAlone)
+        #expect(settings.service(of: .dictate) == .off)
+
+        RecordingScenario("fn-Space for paste beside Space alone, stored for dictation by hand", for: .pasteLast, beside: settings, [
+            .at(0, .press(.function), .showing(fn)),
+            .at(0.1, .keyDown(kVK_Space), .recorded(fn, kVK_Space)),
+        ]).run()
+    }
+
     @Test(arguments: keysTaken)
     func `a key that went down without reaching the recorder stores nothing and shows the hint`(scenario: RecordingScenario) {
         scenario.run()
@@ -72,7 +93,7 @@ struct ShortcutRecordingTests {
     @Test
     func `the deadline is the end of the wait for a second press, and there is none otherwise`() {
         var keyboard = ShortcutKeyboard()
-        var recording = ShortcutRecording(action: .dictate, keysDown: [], doubleTapInterval: 0.5)
+        var recording = ShortcutRecording(for: .dictate, in: ShortcutSettings(), keysDown: [], doubleTapInterval: 0.5)
         #expect(recording.nextDeadline == nil)
 
         recording.handle(keyboard.press(.function, at: 1), keysDown: [])
@@ -88,7 +109,7 @@ struct ShortcutRecordingTests {
     @Test
     func `nothing changes a recording that has ended`() {
         var keyboard = ShortcutKeyboard()
-        var recording = ShortcutRecording(action: .dictate, keysDown: [])
+        var recording = ShortcutRecording(for: .dictate, in: ShortcutSettings(), keysDown: [])
         recording.handle(keyboard.press(.leftOption, at: 0), keysDown: keyboard.keysDown)
         recording.handle(keyboard.press(KeyCode(rawValue: UInt16(kVK_Space))!, at: 0.1), keysDown: keyboard.keysDown)
         let ended = recording
@@ -496,6 +517,71 @@ private let pasteRefusals: [RecordingScenario] = [
         .at(0, .keyDown(kVK_F13), .showing(ModifierSet(), kVK_F13)),
         .at(0.1, .keyUp(kVK_F13), .showing(ModifierSet(), kVK_F13)),
         .at(0.3, .keyDown(kVK_F13), .recordedTwice(kVK_F13)),
+    ]),
+]
+
+private let spaceAlone = ShortcutSetting.on(.chord(KeyChord(modifiers: ModifierSet(), key: KeyCode(rawValue: UInt16(kVK_Space))!)))
+private let optionSpace = ShortcutSetting.on(.chord(KeyChord(modifiers: ModifierSet(option: .either), key: KeyCode(rawValue: UInt16(kVK_Space))!)))
+private let rightOptionSpace = ShortcutSetting.on(.chord(KeyChord(modifiers: ModifierSet(option: .right), key: KeyCode(rawValue: UInt16(kVK_Space))!)))
+private let commandShiftV = ShortcutSetting.on(.chord(KeyChord(modifiers: ModifierSet(shift: .either, command: .either), key: KeyCode(rawValue: UInt16(kVK_ANSI_V))!)))
+private let fnAlone = ShortcutTrigger.chord(SingleKey.function.chord)
+private let f5 = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(), key: KeyCode(rawValue: UInt16(kVK_F5))!))
+private let f13 = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(), key: KeyCode(rawValue: UInt16(kVK_F13))!))
+
+private let conflicts: [RecordingScenario] = [
+    RecordingScenario("paste refuses the chord that dictation holds, and takes another", for: .pasteLast, beside: ShortcutSettings(dictate: optionSpace), [
+        .at(0, .press(.leftOption), .showing(ModifierSet(option: .either))),
+        .at(0.1, .keyDown(kVK_Space), .refused(.trigger(.alsoFires(.dictate)))),
+        .at(0.2, .keyUp(kVK_Space), .refused(.trigger(.alsoFires(.dictate)))),
+        .at(0.3, .release(.leftOption), .refused(.trigger(.alsoFires(.dictate)))),
+        .at(1, .press(.leftCommand), .showing(ModifierSet(command: .either))),
+        .at(1.1, .keyDown(kVK_Space), .recorded(ModifierSet(command: .either), kVK_Space)),
+    ]),
+    RecordingScenario("paste refuses F5, which needs fn on an Apple keyboard, beside fn alone for dictation", for: .pasteLast, beside: ShortcutSettings(dictate: .on(fnAlone)), [
+        .at(0, .keyDown(kVK_F5), .showing(ModifierSet(), kVK_F5)),
+        .at(0.1, .keyUp(kVK_F5), .showing(ModifierSet(), kVK_F5)),
+        .at(0.6, .advance, .refused(.trigger(.alsoFires(.dictate)))),
+    ]),
+    RecordingScenario("dictation refuses fn alone beside F5 for paste", beside: ShortcutSettings(pasteLast: .on(f5)), [
+        .at(0, .press(.function), .showing(fn)),
+        .at(0.1, .release(.function), .showing(fn)),
+        .at(0.6, .advance, .refused(.trigger(.alsoFires(.pasteLast)))),
+    ]),
+    RecordingScenario("dictation refuses a lone modifier that every press of the paste chord holds", beside: ShortcutSettings(pasteLast: rightOptionSpace), [
+        .at(0, .press(.rightOption), .showing(ModifierSet(option: .right))),
+        .at(0.1, .release(.rightOption), .showing(ModifierSet(option: .right))),
+        .at(0.6, .advance, .refused(.trigger(.alsoFires(.pasteLast)))),
+        .at(1, .press(.function), .showing(fn)),
+        .at(1.1, .release(.function), .showing(fn)),
+        .at(1.6, .advance, .recorded(fn)),
+    ]),
+    RecordingScenario("dictation refuses the chord that paste holds", beside: ShortcutSettings(pasteLast: optionSpace), [
+        .at(0, .press(.rightOption), .showing(ModifierSet(option: .right))),
+        .at(0.1, .keyDown(kVK_Space), .refused(.trigger(.alsoFires(.pasteLast)))),
+    ]),
+]
+
+private let neighbours: [RecordingScenario] = [
+    RecordingScenario("dictation takes right Command alone beside Shift-Command-V for paste", beside: ShortcutSettings(pasteLast: commandShiftV), [
+        .at(0, .press(.rightCommand), .showing(ModifierSet(command: .right))),
+        .at(0.1, .release(.rightCommand), .showing(ModifierSet(command: .right))),
+        .at(0.6, .advance, .recorded(ModifierSet(command: .right))),
+    ]),
+    RecordingScenario("paste takes Shift-Command-V on the left Command beside right Command alone for dictation", for: .pasteLast,
+                      beside: ShortcutSettings(dictate: .on(.chord(KeyChord(modifiers: ModifierSet(command: .right), key: nil)!))), [
+        .at(0, .press(.leftCommand), .showing(ModifierSet(command: .either))),
+        .at(0.1, .press(.leftShift), .showing(ModifierSet(shift: .either, command: .either))),
+        .at(0.2, .keyDown(kVK_ANSI_V), .recorded(ModifierSet(shift: .either, command: .either), kVK_ANSI_V)),
+    ]),
+    RecordingScenario("dictation takes fn alone beside F13 for paste", beside: ShortcutSettings(pasteLast: .on(f13)), [
+        .at(0, .press(.function), .showing(fn)),
+        .at(0.1, .release(.function), .showing(fn)),
+        .at(0.6, .advance, .recorded(fn)),
+    ]),
+    RecordingScenario("paste takes F13, which needs no fn, beside fn alone for dictation", for: .pasteLast, beside: ShortcutSettings(dictate: .on(fnAlone)), [
+        .at(0, .keyDown(kVK_F13), .showing(ModifierSet(), kVK_F13)),
+        .at(0.1, .keyUp(kVK_F13), .showing(ModifierSet(), kVK_F13)),
+        .at(0.6, .advance, .recorded(ModifierSet(), kVK_F13)),
     ]),
 ]
 

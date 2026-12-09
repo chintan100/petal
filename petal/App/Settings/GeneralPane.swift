@@ -1,5 +1,4 @@
 import AppFeature
-import KeyboardShortcuts
 import Shared
 import ShortcutClient
 import SwiftUI
@@ -17,7 +16,12 @@ struct GeneralPane: View {
                     tint: .indigo
                 ) {
                     VStack(alignment: .trailing, spacing: 4) {
-                        ShortcutRecorder(setting: $viewModel.shortcut, suspend: { viewModel.suspendShortcuts() })
+                        ShortcutRecorder(
+                            setting: Binding { viewModel.shortcutSettings.dictate } set: { viewModel.storeShortcut($0, for: .dictate) },
+                            for: .dictate,
+                            among: viewModel.shortcutSettings,
+                            suspend: { viewModel.suspendShortcuts() }
+                        )
                         if let notice = viewModel.shortcutNotice {
                             Text(notice.message)
                                 .font(.caption)
@@ -67,7 +71,12 @@ struct GeneralPane: View {
                     symbol: "doc.on.clipboard",
                     tint: .blue
                 ) {
-                    KeyboardShortcuts.Recorder(for: .pasteLastTranscription) { _ in viewModel.pasteLastTranscriptionShortcutRecorded() }
+                    ShortcutRecorder(
+                        setting: Binding { viewModel.shortcutSettings.pasteLast } set: { viewModel.storeShortcut($0, for: .pasteLast) },
+                        for: .pasteLast,
+                        among: viewModel.shortcutSettings,
+                        suspend: { viewModel.suspendShortcuts() }
+                    )
                 }
 
                 SettingsCardDivider()
