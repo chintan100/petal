@@ -49,6 +49,87 @@ struct LegacyShortcutMigrationTests {
         #expect(ShortcutSetting(legacy: legacy) == expected)
     }
 
+    @Test(arguments: [
+        (LegacyShortcutDefaults.Combo.absent, ShortcutSetting.off),
+        (.cleared, .off),
+        (.unreadable, .off),
+        (.stored("not json"), .off),
+        (.stored(#"{"carbonKeyCode":9}"#), .off),
+        (combo(kVK_ANSI_V, cmdKey | shiftKey), chord(ModifierSet(shift: .either, command: .either), kVK_ANSI_V)),
+        (combo(kVK_ANSI_V, controlKey | optionKey), chord(ModifierSet(control: .either, option: .either), kVK_ANSI_V)),
+        (combo(kVK_Space, optionKey), optionSpace),
+        (combo(kVK_F13, 0), chord(ModifierSet(), kVK_F13)),
+        (combo(kVK_ANSI_A, 0), chord(ModifierSet(), kVK_ANSI_A)),
+        (combo(kVK_Shift, cmdKey), .off),
+        (combo(kVK_Function, 0), .off),
+        (combo(kVK_CapsLock, cmdKey), .off),
+        (combo(70000, cmdKey), .off),
+        (combo(-1, cmdKey), .off),
+    ])
+    func `each paste shortcut that the vendored package stored migrates to the chord it fired on, and anything else to none`(
+        legacy: LegacyShortcutDefaults.Combo,
+        expected: ShortcutSetting
+    ) {
+        #expect(ShortcutSetting(legacyCombo: legacy) == expected)
+    }
+
+    @Test(arguments: [
+        (StoredValue.none, LegacyShortcutDefaults.Combo.absent),
+        (.string(#"{"carbonKeyCode":9,"carbonModifiers":256}"#), .stored(#"{"carbonKeyCode":9,"carbonModifiers":256}"#)),
+        (.bool(false), .cleared),
+        (.bool(true), .unreadable),
+        (.number(3), .unreadable),
+        (.data(Data("{}".utf8)), .unreadable),
+    ])
+    func `a value of the vendored package reads back from the defaults as absent, stored, cleared or unreadable`(
+        value: StoredValue,
+        expected: LegacyShortcutDefaults.Combo
+    ) throws {
+        let suite = UUID().uuidString
+        let store = try #require(UserDefaults(suiteName: suite))
+        defer { store.removePersistentDomain(forName: suite) }
+        value.write(to: store, forKey: "KeyboardShortcuts_pasteLastTranscription")
+
+        #expect(LegacyShortcutDefaults.Combo(store.object(forKey: "KeyboardShortcuts_pasteLastTranscription")) == expected)
+    }
+
+    @Test
+    func `a fresh install has no paste shortcut and stores that`() throws {
+        let migrated = try readingPasteKey { _ in }
+
+        #expect(migrated.setting == .off)
+        #expect(migrated.stored.flatMap(ShortcutSetting.init(rawValue:)) == .off)
+    }
+
+    @Test
+    func `the paste key migrates once and leaves the vendored value for a downgrade`() throws {
+        let suite = UUID().uuidString
+        let store = try #require(UserDefaults(suiteName: suite))
+        defer { store.removePersistentDomain(forName: suite) }
+        let commandShiftV = #"{"carbonKeyCode":9,"carbonModifiers":768}"#
+        store.set(commandShiftV, forKey: "KeyboardShortcuts_pasteLastTranscription")
+        let migrated = chord(ModifierSet(shift: .either, command: .either), kVK_ANSI_V)
+
+        withDependencies {
+            $0.defaultAppStorage = store
+        } operation: {
+            do {
+                @Shared(.pasteLastTranscriptionShortcut) var shortcut
+                #expect(shortcut == migrated)
+            }
+            let stored = store.object(forKey: "paste_last_transcription_shortcut") as? String
+            #expect(stored.flatMap(ShortcutSetting.init(rawValue:)) == migrated)
+            #expect(store.string(forKey: "KeyboardShortcuts_pasteLastTranscription") == commandShiftV)
+
+            store.removeObject(forKey: "KeyboardShortcuts_pasteLastTranscription")
+            #expect(ShortcutSetting.legacyPasteLast == .off)
+            do {
+                @Shared(.pasteLastTranscriptionShortcut) var shortcut
+                #expect(shortcut == migrated)
+            }
+        }
+    }
+
     @Test
     func `a fresh install gets Option-Space and stores it`() throws {
         let migrated = try readingSharedKey { _ in }
@@ -114,6 +195,24 @@ struct LegacyShortcutMigrationTests {
 
 private let optionSpace = chord(ModifierSet(option: .either), kVK_Space)
 
+enum StoredValue: Sendable {
+    case none
+    case string(String)
+    case bool(Bool)
+    case number(Int)
+    case data(Data)
+
+    func write(to store: UserDefaults, forKey key: String) {
+        switch self {
+        case .none: store.removeObject(forKey: key)
+        case let .string(value): store.set(value, forKey: key)
+        case let .bool(value): store.set(value, forKey: key)
+        case let .number(value): store.set(value, forKey: key)
+        case let .data(value): store.set(value, forKey: key)
+        }
+    }
+}
+
 private func readingSharedKey(after seed: (UserDefaults) -> Void) throws -> (setting: ShortcutSetting, stored: String?) {
     let suite = UUID().uuidString
     let store = try #require(UserDefaults(suiteName: suite))
@@ -124,6 +223,19 @@ private func readingSharedKey(after seed: (UserDefaults) -> Void) throws -> (set
     } operation: {
         @Shared(.pushToTalkShortcut) var shortcut
         return (shortcut, store.object(forKey: "push_to_talk_shortcut") as? String)
+    }
+}
+
+private func readingPasteKey(after seed: (UserDefaults) -> Void) throws -> (setting: ShortcutSetting, stored: String?) {
+    let suite = UUID().uuidString
+    let store = try #require(UserDefaults(suiteName: suite))
+    defer { store.removePersistentDomain(forName: suite) }
+    seed(store)
+    return withDependencies {
+        $0.defaultAppStorage = store
+    } operation: {
+        @Shared(.pasteLastTranscriptionShortcut) var shortcut
+        return (shortcut, store.object(forKey: "paste_last_transcription_shortcut") as? String)
     }
 }
 

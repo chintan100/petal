@@ -20,7 +20,14 @@ extension LegacyShortcutDefaults {
     init(_ store: UserDefaults) {
         triggerMode = store.object(forKey: "shortcut_trigger_mode") as? String
         doubleTapKey = store.data(forKey: "double_tap_key")
-        combo = switch store.object(forKey: "KeyboardShortcuts_pushToTalk") {
+        combo = Combo(store.object(forKey: "KeyboardShortcuts_pushToTalk"))
+    }
+}
+
+extension LegacyShortcutDefaults.Combo {
+    /// The vendored package stores a JSON string for a shortcut, and `false` once a shortcut with a default is cleared.
+    init(_ value: Any?) {
+        self = switch value {
         case nil: .absent
         case let json as String: .stored(json)
         case let enabled as Bool where !enabled: .cleared
@@ -35,28 +42,31 @@ extension ShortcutSetting {
         return Self(legacy: LegacyShortcutDefaults(store))
     }
 
+    static var legacyPasteLast: Self {
+        @Dependency(\.defaultAppStorage) var store
+        return Self(legacyCombo: LegacyShortcutDefaults.Combo(store.object(forKey: "KeyboardShortcuts_pasteLastTranscription")))
+    }
+
     init(legacy: LegacyShortcutDefaults) {
-        self = switch legacy.triggerMode {
-        case "doubleTap": Self.migrating(doubleTapKey: legacy.doubleTapKey)
-        default: Self.migrating(combo: legacy.combo)
+        self = switch (legacy.triggerMode, legacy.combo) {
+        case ("doubleTap", _): Self.migrating(doubleTapKey: legacy.doubleTapKey)
+        case (_, .absent): .optionSpace
+        case let (_, combo): Self(legacyCombo: combo)
         }
+    }
+
+    init(legacyCombo combo: LegacyShortcutDefaults.Combo) {
+        guard case let .stored(json) = combo,
+              let shortcut = try? JSONDecoder().decode(LegacyCombo.self, from: Data(json.utf8)),
+              let chord = KeyChord(carbonKeyCode: shortcut.carbonKeyCode, carbonModifiers: shortcut.carbonModifiers)
+        else {
+            self = .off
+            return
+        }
+        self = .on(.chord(chord))
     }
 
     private static let optionSpace = Self.on(.chord(KeyChord(modifiers: ModifierSet(option: .either), key: .space)))
-
-    private static func migrating(combo: LegacyShortcutDefaults.Combo) -> Self {
-        switch combo {
-        case .absent:
-            return .optionSpace
-        case .cleared, .unreadable:
-            return .off
-        case let .stored(json):
-            guard let shortcut = try? JSONDecoder().decode(LegacyCombo.self, from: Data(json.utf8)),
-                  let chord = KeyChord(carbonKeyCode: shortcut.carbonKeyCode, carbonModifiers: shortcut.carbonModifiers)
-            else { return .off }
-            return .on(.chord(chord))
-        }
-    }
 
     private static func migrating(doubleTapKey data: Data?) -> Self {
         guard let data,

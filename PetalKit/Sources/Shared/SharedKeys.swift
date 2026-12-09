@@ -105,6 +105,10 @@ public extension SharedKey where Self == AppStorageKey<ShortcutSetting>.Default 
     static var pushToTalkShortcut: Self {
         Self[.appStorage("push_to_talk_shortcut"), default: ShortcutSetting.legacyPushToTalk]
     }
+
+    static var pasteLastTranscriptionShortcut: Self {
+        Self[.appStorage("paste_last_transcription_shortcut"), default: ShortcutSetting.legacyPasteLast]
+    }
 }
 
 public extension SharedKey where Self == FileStorageKey<[TranscriptHistoryDay]>.Default {
