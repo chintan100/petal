@@ -10,6 +10,8 @@ public struct ShortcutClient: Sendable {
     public var events: @MainActor @Sendable () -> AsyncStream<ShortcutEvent> = { .finished }
     /// Makes the served shortcuts equal to `triggers`. Safe to call again with the same value, and retries anything that is not live.
     public var serve: @MainActor @Sendable (_ triggers: [ShortcutAction: ShortcutTrigger], _ accessibilityGranted: Bool) -> Void = { _, _ in }
+    /// Whether each served trigger works. An action is missing until the event tap has answered for its trigger.
+    public var health: @MainActor @Sendable () -> [ShortcutAction: ShortcutHealth] = { [:] }
     /// The keys down on the keyboard now, modifiers apart, whichever app gets their events.
     public var keysDown: @Sendable () -> Set<KeyCode> = { [] }
 }
@@ -22,11 +24,21 @@ public enum ShortcutEvent: Equatable, Sendable {
     case abandoned(ShortcutAction)
 }
 
+public enum ShortcutHealth: Equatable, Sendable {
+    case live
+    case needsPermission
+    /// An event tap can drop the key of a chord only with Accessibility. With Input Monitoring alone it only listens.
+    case keyReachesFrontApp
+    case notListening
+    case hotKeyRefused
+}
+
 extension ShortcutClient: DependencyKey {
     public static var liveValue: Self {
         Self(
             events: { LiveShortcutEngine.shared.events() },
             serve: { LiveShortcutEngine.shared.serve($0, accessibilityGranted: $1) },
+            health: { LiveShortcutEngine.shared.health() },
             keysDown: { KeyCode.down { CGEventSource.keyState(.hidSystemState, key: $0) } }
         )
     }
@@ -37,6 +49,7 @@ extension ShortcutClient: TestDependencyKey {
         Self(
             events: { .finished },
             serve: { _, _ in },
+            health: { [:] },
             keysDown: { [] }
         )
     }

@@ -15,13 +15,16 @@ typealias RegisterHotKey = @MainActor (
     _ onKeyUp: @escaping @MainActor () -> Void
 ) -> HotKey?
 
-typealias ServeEventTap = @MainActor (_ triggers: [ShortcutAction: ShortcutTrigger], _ accessibilityGranted: Bool) -> Void
+struct EventTapControl {
+    var serve: @MainActor (_ triggers: [ShortcutAction: ShortcutTrigger], _ accessibilityGranted: Bool) -> Void
+    var health: @MainActor () -> [ShortcutAction: ShortcutHealth]
+}
 
 @MainActor
 final class LiveShortcutEngine {
     static let shared = LiveShortcutEngine(registerHotKey: HotKey.register) { emit in
         let host = EventTapHost(emit: emit)
-        return { host.serve($0, accessibilityGranted: $1) }
+        return EventTapControl(serve: { host.serve($0, accessibilityGranted: $1) }, health: host.health)
     }
 
     private struct HotKeySlot {
@@ -32,17 +35,18 @@ final class LiveShortcutEngine {
 
     private let output: EventOutput
     private let registerHotKey: RegisterHotKey
-    private let serveEventTap: ServeEventTap
+    private let eventTap: EventTapControl
+    private var served: [ShortcutAction: ShortcutTrigger] = [:]
     private var hotKeys: [ShortcutAction: HotKeySlot] = [:]
 
     init(
         registerHotKey: @escaping RegisterHotKey,
-        makeEventTap: (_ emit: @escaping @Sendable ([ShortcutMatcher.Event]) -> Void) -> ServeEventTap
+        makeEventTap: (_ emit: @escaping @Sendable ([ShortcutMatcher.Event]) -> Void) -> EventTapControl
     ) {
         let output = EventOutput()
         self.output = output
         self.registerHotKey = registerHotKey
-        serveEventTap = makeEventTap { events in
+        eventTap = makeEventTap { events in
             let boot = Date(timeIntervalSinceNow: -InputEvent.now)
             for event in events {
                 switch event {
@@ -59,7 +63,8 @@ final class LiveShortcutEngine {
     }
 
     func serve(_ triggers: [ShortcutAction: ShortcutTrigger], accessibilityGranted: Bool) {
-        serveEventTap(triggers.filter { $0.value.route == .eventTap }, accessibilityGranted)
+        served = triggers
+        eventTap.serve(triggers.filter { $0.value.route == .eventTap }, accessibilityGranted)
 
         for (action, slot) in hotKeys where slot.trigger != triggers[action] || !slot.hotKey.isRegistered() {
             slot.hotKey.unregister()
@@ -77,6 +82,14 @@ final class LiveShortcutEngine {
             )
             hotKeys[action] = hotKey.map { HotKeySlot(trigger: trigger, hotKey: $0) }
         }
+    }
+
+    func health() -> [ShortcutAction: ShortcutHealth] {
+        var health = eventTap.health()
+        for (action, trigger) in served where trigger.route != .eventTap {
+            health[action] = hotKeys[action]?.hotKey.isRegistered() == true ? .live : .hotKeyRefused
+        }
+        return health
     }
 
     private func hotKeyDown(_ action: ShortcutAction) {

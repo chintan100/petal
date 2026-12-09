@@ -225,6 +225,46 @@ struct LiveShortcutEngineTests {
         #expect(second.map(Edge.init) == [.pressed])
     }
 
+    @Test
+    func `a hot key that the system refuses is not live until a serve registers it`() {
+        system.refusesHotKeys = true
+        engine.serve([.dictate: Self.optionSpace], accessibilityGranted: true)
+        #expect(engine.health() == [.dictate: .hotKeyRefused])
+
+        system.refusesHotKeys = false
+        engine.serve([.dictate: Self.optionSpace], accessibilityGranted: true)
+        #expect(engine.health() == [.dictate: .live])
+    }
+
+    @Test
+    func `a hot key that the system dropped is not live until the next serve registers it again`() {
+        engine.serve([.dictate: Self.optionSpace], accessibilityGranted: false)
+        #expect(engine.health() == [.dictate: .live])
+
+        system.dropHotKeys()
+        #expect(engine.health() == [.dictate: .hotKeyRefused])
+
+        engine.serve([.dictate: Self.optionSpace], accessibilityGranted: false)
+        #expect(engine.health() == [.dictate: .live])
+    }
+
+    @Test
+    func `a trigger that moves from a hot key to the event tap reports what the tap answers`() {
+        engine.serve([.dictate: Self.optionSpace], accessibilityGranted: true)
+        system.tapHealth = [.dictate: .needsPermission]
+        engine.serve([.dictate: Self.fn], accessibilityGranted: false)
+
+        #expect(engine.health() == [.dictate: .needsPermission])
+    }
+
+    @Test
+    func `an action that is no longer served reports nothing`() {
+        engine.serve([.dictate: Self.optionSpace], accessibilityGranted: true)
+        engine.serve([:], accessibilityGranted: true)
+
+        #expect(engine.health() == [:])
+    }
+
     private func reported(during body: () -> Void) async -> [ShortcutEvent] {
         let stream = engine.events()
         body()
@@ -276,6 +316,7 @@ private final class FakeSystem {
     }
 
     var refusesHotKeys = false
+    var tapHealth: [ShortcutAction: ShortcutHealth] = [:]
     private(set) var journal: [Call] = []
     private(set) var emit: (@Sendable ([ShortcutMatcher.Event]) -> Void)?
     private var registrations: [Int: Registration] = [:]
@@ -304,9 +345,9 @@ private final class FakeSystem {
         )
     }
 
-    func makeEventTap(emit: @escaping @Sendable ([ShortcutMatcher.Event]) -> Void) -> ServeEventTap {
+    func makeEventTap(emit: @escaping @Sendable ([ShortcutMatcher.Event]) -> Void) -> EventTapControl {
         self.emit = emit
-        return { self.journal.append(.tap($0, $1)) }
+        return EventTapControl(serve: { self.journal.append(.tap($0, $1)) }, health: { self.tapHealth })
     }
 
     func keyDown(_ combo: HotKeyCombo) {

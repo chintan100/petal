@@ -38,6 +38,19 @@ final class EventTapRig: Sendable {
         }
     }
 
+    func holdThread(sourceLocation: SourceLocation = #_sourceLocation) -> @Sendable () -> Void {
+        let held = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        host.performStartingThread { _ in
+            held.signal()
+            release.wait()
+        }
+        if held.wait(timeout: .now() + 5) != .success {
+            Issue.record("the host's thread was not held", sourceLocation: sourceLocation)
+        }
+        return { release.signal() }
+    }
+
     @discardableResult
     func press(_ modifier: ModifierKey) -> EventTap.Verdict? { system.deliver { $0.press(modifier, at: $1) } }
 

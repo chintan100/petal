@@ -45,6 +45,7 @@ final class EventTapHost: Sendable {
     private let emit: @Sendable ([ShortcutMatcher.Event]) -> Void
     private let mailbox = Mutex(Mailbox())
     private let disables = DisableLimit()
+    private let status = TapHealth()
 
     init(
         system: System = .live,
@@ -57,8 +58,10 @@ final class EventTapHost: Sendable {
     }
 
     func serve(_ triggers: [ShortcutAction: ShortcutTrigger], accessibilityGranted: Bool) {
-        guard accessibilityGranted || system.canListen() else {
-            performIfThreadRuns { $0.stopServing() }
+        let isPermitted = accessibilityGranted || system.canListen()
+        status.ask(triggers, isPermitted: isPermitted)
+        guard isPermitted else {
+            performIfThreadRuns { $0.stopServing(because: .noPermission) }
             return
         }
         let serve: @Sendable (TapSession) -> Void = { $0.serve(triggers, maySwallow: accessibilityGranted) }
@@ -67,6 +70,10 @@ final class EventTapHost: Sendable {
         } else {
             performStartingThread(serve)
         }
+    }
+
+    func health() -> [ShortcutAction: ShortcutHealth] {
+        status.health()
     }
 
     func performIfThreadRuns(_ work: @escaping @Sendable (TapSession) -> Void) {
@@ -90,7 +97,7 @@ final class EventTapHost: Sendable {
     }
 
     private func run() {
-        let session = TapSession(system: system, matcher: matcher, emit: emit, disables: disables)
+        let session = TapSession(system: system, matcher: matcher, emit: emit, disables: disables, status: status)
         mailbox.withLock { $0.runLoop = CFRunLoopGetCurrent() }
         while true {
             let work = mailbox.withLock { mailbox in
@@ -99,6 +106,7 @@ final class EventTapHost: Sendable {
             }
             for work in work { work(session) }
             session.converge()
+            session.answer()
             if session.hasTap {
                 CFRunLoopRun()
                 continue
@@ -134,30 +142,37 @@ final class TapSession {
     private let emit: @Sendable ([ShortcutMatcher.Event]) -> Void
     private let restingMatcher: ShortcutMatcher
     private var matcher: ShortcutMatcher
-    private var isServing = false
+    private var wanted: [ShortcutAction: ShortcutTrigger]?
+    private var refusal: TapHealth.Refusal?
     private var maySwallow = false
     private var tap: Tap?
     private var timer: CFRunLoopTimer?
     private var timerDeadline: TimeInterval?
     private let disables: DisableLimit
+    private let status: TapHealth
 
     fileprivate init(
         system: EventTapHost.System,
         matcher: ShortcutMatcher,
         emit: @escaping @Sendable ([ShortcutMatcher.Event]) -> Void,
-        disables: DisableLimit
+        disables: DisableLimit,
+        status: TapHealth
     ) {
         self.system = system
         self.emit = emit
         self.disables = disables
+        self.status = status
         restingMatcher = matcher
         self.matcher = matcher
     }
 
     fileprivate var hasTap: Bool { tap != nil }
 
+    private var isServing: Bool { wanted?.isEmpty == false && refusal == nil }
+
     fileprivate func serve(_ triggers: [ShortcutAction: ShortcutTrigger], maySwallow: Bool) {
-        isServing = !triggers.isEmpty
+        wanted = triggers
+        refusal = nil
         self.maySwallow = maySwallow
         report(matcher.setTriggers(triggers))
     }
@@ -174,18 +189,24 @@ final class TapSession {
         if disables.allowsTap(at: system.now()), install(shape) {
             resync()
         } else {
-            stopServing()
+            stopServing(because: .noTap)
         }
+    }
+
+    fileprivate func answer() {
+        guard let wanted else { return }
+        status.answer(TapHealth.Answer(triggers: wanted, maySwallow: maySwallow, refusal: refusal))
     }
 
     func tapWasDisabled() {
         guard let tap else { return }
         maySwallow = maySwallow && system.isTrusted()
-        if maySwallow || system.canListen(), disables.allowsDisable(at: system.now()) {
+        let isPermitted = maySwallow || system.canListen()
+        if isPermitted, disables.allowsDisable(at: system.now()) {
             tap.handle.enable()
             resync()
         } else {
-            stopServing()
+            stopServing(because: isPermitted ? .noTap : .noPermission)
         }
         convergeIfShapeChanged()
     }
@@ -225,8 +246,8 @@ final class TapSession {
         tap = nil
     }
 
-    fileprivate func stopServing() {
-        isServing = false
+    fileprivate func stopServing(because refusal: TapHealth.Refusal) {
+        self.refusal = refusal
         let events = matcher.setTriggers([:])
         matcher = restingMatcher
         report(events)
@@ -325,6 +346,59 @@ extension EventTap {
         init(_ receive: @escaping (CGEventType, CGEvent) -> Verdict) {
             self.receive = receive
         }
+    }
+}
+
+final class TapHealth: Sendable {
+    enum Refusal: Sendable {
+        case noPermission
+        case noTap
+    }
+
+    struct Answer: Sendable {
+        var triggers: [ShortcutAction: ShortcutTrigger] = [:]
+        var maySwallow = false
+        var refusal: Refusal?
+
+        func health(of trigger: ShortcutTrigger) -> ShortcutHealth {
+            switch refusal {
+            case .noPermission: return .needsPermission
+            case .noTap: return .notListening
+            case nil:
+                guard !maySwallow, case let .chord(chord) = trigger, chord.key != nil else { return .live }
+                return .keyReachesFrontApp
+            }
+        }
+    }
+
+    private struct Question {
+        var triggers: [ShortcutAction: ShortcutTrigger] = [:]
+        var isPermitted = false
+    }
+
+    private let asked = Mutex(Question())
+    private let answered = Mutex(Answer())
+
+    func ask(_ triggers: [ShortcutAction: ShortcutTrigger], isPermitted: Bool) {
+        asked.withLock { $0 = Question(triggers: triggers, isPermitted: isPermitted) }
+    }
+
+    func answer(_ answer: Answer) {
+        answered.withLock { $0 = answer }
+    }
+
+    func health() -> [ShortcutAction: ShortcutHealth] {
+        let question = asked.withLock { $0 }
+        let answer = answered.withLock { $0 }
+        var health: [ShortcutAction: ShortcutHealth] = [:]
+        for (action, trigger) in question.triggers {
+            if !question.isPermitted {
+                health[action] = .needsPermission
+            } else if answer.triggers[action] == trigger {
+                health[action] = answer.health(of: trigger)
+            }
+        }
+        return health
     }
 }
 
