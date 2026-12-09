@@ -7,7 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		A10000010000000000000002 /* KeyboardShortcuts in Frameworks */ = {isa = PBXBuildFile; productRef = A10000040000000000000002 /* KeyboardShortcuts */; };
 		A10000010000000000000005 /* Dependencies in Frameworks */ = {isa = PBXBuildFile; productRef = A10000040000000000000005 /* Dependencies */; };
 		A10000010000000000000007 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = A10000040000000000000007 /* Sparkle */; };
 		B10000010000000000000001 /* Shared in Frameworks */ = {isa = PBXBuildFile; productRef = B10000040000000000000001 /* Shared */; };
@@ -55,7 +54,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A10000010000000000000002 /* KeyboardShortcuts in Frameworks */,
 				A10000010000000000000005 /* Dependencies in Frameworks */,
 				A10000010000000000000007 /* Sparkle in Frameworks */,
 				B10000010000000000000001 /* Shared in Frameworks */,
@@ -114,7 +112,6 @@
 			);
 			name = petal;
 			packageProductDependencies = (
-				A10000040000000000000002 /* KeyboardShortcuts */,
 				A10000040000000000000005 /* Dependencies */,
 				A10000040000000000000007 /* Sparkle */,
 				B10000040000000000000001 /* Shared */,
@@ -493,10 +490,6 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		A10000040000000000000002 /* KeyboardShortcuts */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = KeyboardShortcuts;
-		};
 		A10000040000000000000005 /* Dependencies */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = A10000030000000000000003 /* XCRemoteSwiftPackageReference "swift-dependencies" */;

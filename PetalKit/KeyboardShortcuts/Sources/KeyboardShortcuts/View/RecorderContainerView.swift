@@ -160,7 +160,6 @@ final class RecorderContainerView: NSView {
 
     override func resignFirstResponder() -> Bool {
         stopRecording()
-        KeyboardShortcuts.isPaused = false
         return super.resignFirstResponder()
     }
 
