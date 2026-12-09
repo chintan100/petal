@@ -1,3 +1,4 @@
+import Carbon.HIToolbox
 import CoreGraphics
 import Dependencies
 import DependenciesMacros
@@ -14,6 +15,9 @@ public struct ShortcutClient: Sendable {
     public var health: @MainActor @Sendable () -> [ShortcutAction: ShortcutHealth] = { [:] }
     /// The keys down on the keyboard now, modifiers apart, whichever app gets their events.
     public var keysDown: @Sendable () -> Set<KeyCode> = { [] }
+    /// While a password field or Secure Keyboard Entry is active, an event tap sees modifier changes and no key-downs.
+    public var isSecureInputEnabled: @Sendable () -> Bool = { false }
+    public var globeKeyAction: @Sendable () -> GlobeKeyAction? = { nil }
 }
 
 /// For each action, every `pressed` is followed by exactly one `released` or one `abandoned` before the next `pressed`.
@@ -33,13 +37,26 @@ public enum ShortcutHealth: Equatable, Sendable {
     case hotKeyRefused
 }
 
+/// `AppleFnUsageType` in `com.apple.HIToolbox`, which "Press 🌐︎ key to" in System Settings > Keyboard sets.
+public enum GlobeKeyAction: Int, Sendable {
+    case nothing = 0
+    case changeInputSource = 1
+    case showEmojiAndSymbols = 2
+    case startDictation = 3
+}
+
 extension ShortcutClient: DependencyKey {
     public static var liveValue: Self {
         Self(
             events: { LiveShortcutEngine.shared.events() },
             serve: { LiveShortcutEngine.shared.serve($0, accessibilityGranted: $1) },
             health: { LiveShortcutEngine.shared.health() },
-            keysDown: { KeyCode.down { CGEventSource.keyState(.hidSystemState, key: $0) } }
+            keysDown: { KeyCode.down { CGEventSource.keyState(.hidSystemState, key: $0) } },
+            isSecureInputEnabled: { IsSecureEventInputEnabled() },
+            globeKeyAction: {
+                let value = CFPreferencesCopyAppValue("AppleFnUsageType" as CFString, "com.apple.HIToolbox" as CFString)
+                return (value as? Int).flatMap(GlobeKeyAction.init)
+            }
         )
     }
 }
@@ -50,7 +67,9 @@ extension ShortcutClient: TestDependencyKey {
             events: { .finished },
             serve: { _, _ in },
             health: { [:] },
-            keysDown: { [] }
+            keysDown: { [] },
+            isSecureInputEnabled: { false },
+            globeKeyAction: { nil }
         )
     }
 }
