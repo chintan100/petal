@@ -21,6 +21,7 @@ struct ShortcutNoticeTests {
     func `the line of a shortcut that gives way names the shortcut it conflicts with`() {
         #expect(ShortcutNotice.yields(to: .dictate).message == "This shortcut conflicts with the dictation shortcut, so it is off. Choose another one.")
         #expect(ShortcutNotice.yields(to: .pasteLast).message == "This shortcut conflicts with the paste shortcut, so it is off. Choose another one.")
+        #expect(ShortcutNotice.yields(to: .cancel).message == "This shortcut conflicts with the cancel shortcut, so it is off. Choose another one.")
     }
 
     @Test(arguments: [

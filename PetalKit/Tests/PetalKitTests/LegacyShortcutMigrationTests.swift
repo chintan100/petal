@@ -102,6 +102,24 @@ struct LegacyShortcutMigrationTests {
     }
 
     @Test
+    func `a fresh install has no cancel shortcut, and a cancel shortcut is stored under its own key`() throws {
+        let suite = UUID().uuidString
+        let store = try #require(UserDefaults(suiteName: suite))
+        defer { store.removePersistentDomain(forName: suite) }
+        let commandPeriod = chord(ModifierSet(command: .either), kVK_ANSI_Period)
+
+        withDependencies {
+            $0.defaultAppStorage = store
+        } operation: {
+            @Shared(.cancelRecordingShortcut) var shortcut
+            #expect(shortcut == .off)
+            $shortcut.withLock { $0 = commandPeriod }
+        }
+
+        #expect(store.string(forKey: "cancel_recording_shortcut").flatMap(ShortcutSetting.init(rawValue:)) == commandPeriod)
+    }
+
+    @Test
     func `the paste key migrates once and leaves the vendored value for a downgrade`() throws {
         let suite = UUID().uuidString
         let store = try #require(UserDefaults(suiteName: suite))

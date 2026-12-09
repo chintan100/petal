@@ -39,8 +39,15 @@ struct ShortcutRecordingTests {
         scenario.run()
     }
 
+    @Test(arguments: cancelRefusals)
+    func `the cancel recorder refuses what paste refuses, and Escape with a modifier, Control-X and Control-S, which Petal uses during a recording`(
+        scenario: RecordingScenario
+    ) {
+        scenario.run()
+    }
+
     @Test(arguments: conflicts)
-    func `each recorder refuses a trigger that one gesture fires with the shortcut of the other action, and keeps listening`(scenario: RecordingScenario) {
+    func `each recorder refuses a trigger that one gesture fires with the shortcut of another action, and keeps listening`(scenario: RecordingScenario) {
         scenario.run()
     }
 
@@ -520,6 +527,34 @@ private let pasteRefusals: [RecordingScenario] = [
     ]),
 ]
 
+private let cancelRefusals: [RecordingScenario] = [
+    RecordingScenario("a modifier alone needs a key", for: .cancel, [
+        .at(0, .press(.rightCommand), .showing(ModifierSet(command: .right))),
+        .at(0.1, .release(.rightCommand), .showing(ModifierSet(command: .right))),
+        .at(0.6, .advance, .refused(.trigger(.needsKey))),
+    ]),
+    RecordingScenario("Space pressed twice needs a modifier", for: .cancel, [
+        .at(0, .keyDown(kVK_Space), .showing(ModifierSet(), kVK_Space)),
+        .at(0.1, .keyUp(kVK_Space), .showing(ModifierSet(), kVK_Space)),
+        .at(0.2, .keyDown(kVK_Space), .hint),
+    ]),
+    RecordingScenario("Shift with Escape", for: .cancel, [
+        .at(0, .press(.leftShift), .showing(ModifierSet(shift: .either))),
+        .at(0.1, .keyDown(kVK_Escape), .refused(.trigger(.usedDuringRecording))),
+    ]),
+    RecordingScenario("Control-X, the first key of Send Now, and then Control-Option-X", for: .cancel, [
+        .at(0, .press(.rightControl), .showing(ModifierSet(control: .right))),
+        .at(0.1, .keyDown(kVK_ANSI_X), .refused(.trigger(.usedDuringRecording))),
+        .at(0.2, .keyUp(kVK_ANSI_X), .refused(.trigger(.usedDuringRecording))),
+        .at(0.3, .press(.leftOption), .refused(.trigger(.usedDuringRecording))),
+        .at(0.4, .keyDown(kVK_ANSI_X), .recorded(ModifierSet(control: .right, option: .either), kVK_ANSI_X)),
+    ]),
+    RecordingScenario("Control-S, the second key of Send Now", for: .cancel, [
+        .at(0, .press(.leftControl), .showing(ModifierSet(control: .either))),
+        .at(0.1, .keyDown(kVK_ANSI_S), .refused(.trigger(.usedDuringRecording))),
+    ]),
+]
+
 private let spaceAlone = ShortcutSetting.on(.chord(KeyChord(modifiers: ModifierSet(), key: KeyCode(rawValue: UInt16(kVK_Space))!)))
 private let optionSpace = ShortcutSetting.on(.chord(KeyChord(modifiers: ModifierSet(option: .either), key: KeyCode(rawValue: UInt16(kVK_Space))!)))
 private let rightOptionSpace = ShortcutSetting.on(.chord(KeyChord(modifiers: ModifierSet(option: .right), key: KeyCode(rawValue: UInt16(kVK_Space))!)))
@@ -527,6 +562,7 @@ private let commandShiftV = ShortcutSetting.on(.chord(KeyChord(modifiers: Modifi
 private let fnAlone = ShortcutTrigger.chord(SingleKey.function.chord)
 private let f5 = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(), key: KeyCode(rawValue: UInt16(kVK_F5))!))
 private let f13 = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(), key: KeyCode(rawValue: UInt16(kVK_F13))!))
+private let rightOptionAlone = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(option: .right), key: nil)!)
 
 private let conflicts: [RecordingScenario] = [
     RecordingScenario("paste refuses the chord that dictation holds, and takes another", for: .pasteLast, beside: ShortcutSettings(dictate: optionSpace), [
@@ -558,6 +594,24 @@ private let conflicts: [RecordingScenario] = [
     RecordingScenario("dictation refuses the chord that paste holds", beside: ShortcutSettings(pasteLast: optionSpace), [
         .at(0, .press(.rightOption), .showing(ModifierSet(option: .right))),
         .at(0.1, .keyDown(kVK_Space), .refused(.trigger(.alsoFires(.pasteLast)))),
+    ]),
+    RecordingScenario("dictation refuses the chord that cancel holds, while no recording runs", beside: ShortcutSettings(cancel: optionSpace), [
+        .at(0, .press(.leftOption), .showing(ModifierSet(option: .either))),
+        .at(0.1, .keyDown(kVK_Space), .refused(.trigger(.alsoFires(.cancel)))),
+    ]),
+    RecordingScenario("paste refuses F5 pressed twice beside F5 for cancel", for: .pasteLast, beside: ShortcutSettings(cancel: .on(f5)), [
+        .at(0, .keyDown(kVK_F5), .showing(ModifierSet(), kVK_F5)),
+        .at(0.1, .keyUp(kVK_F5), .showing(ModifierSet(), kVK_F5)),
+        .at(0.2, .keyDown(kVK_F5), .refused(.trigger(.alsoFires(.cancel)))),
+    ]),
+    RecordingScenario("cancel refuses a chord that holds the lone modifier of dictation", for: .cancel, beside: ShortcutSettings(dictate: .on(rightOptionAlone)), [
+        .at(0, .press(.rightOption), .showing(ModifierSet(option: .right))),
+        .at(0.1, .keyDown(kVK_Space), .refused(.trigger(.alsoFires(.dictate)))),
+    ]),
+    RecordingScenario("cancel refuses the chord that paste holds", for: .cancel, beside: ShortcutSettings(pasteLast: commandShiftV), [
+        .at(0, .press(.leftCommand), .showing(ModifierSet(command: .either))),
+        .at(0.1, .press(.leftShift), .showing(ModifierSet(shift: .either, command: .either))),
+        .at(0.2, .keyDown(kVK_ANSI_V), .refused(.trigger(.alsoFires(.pasteLast)))),
     ]),
 ]
 

@@ -185,6 +185,7 @@ extension ShortcutSetting: RawRepresentable {
 public enum ShortcutAction: String, Hashable, Sendable, CaseIterable {
     case dictate
     case pasteLast
+    case cancel
 }
 
 private struct StoredShortcut: Codable {

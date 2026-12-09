@@ -827,6 +827,188 @@ struct AppFeatureRecordingTests {
         expectNoDifference(log.entries, ["start", "stop", "paste words"])
     }
 
+    @Test(arguments: DictationShortcut.allCases)
+    func `a cancel press discards the recording in every state of the dictation shortcut, and a later release or abandon does nothing`(
+        state: DictationShortcut
+    ) async throws {
+        let log = RecordingLog()
+        let prompt = AsyncGate()
+        let keys = Mutex<KeyPressHandler?>(nil)
+        let model = makeModelLoggingEveryEndStep(log: log) {
+            $0.keyboardClient.start = { handler in keys.withLock { $0 = handler } }
+            $0.floatingCapsuleClient.showCancelConfirmation = { await prompt.wait() }
+        }
+        model.registerKeyboardMonitor()
+        let keyPressed = try #require(keys.withLock { $0 })
+        switch state {
+        case .held:
+            await model.pushToTalkKeyDown(at: pressTime)
+        case .latched:
+            await model.pushToTalkKeyDown(at: pressTime)
+            await model.pushToTalkKeyUp(at: pressTime.addingTimeInterval(0.1))
+        case .armedToStop:
+            await model.pushToTalkKeyDown(at: pressTime)
+            await model.pushToTalkKeyUp(at: pressTime.addingTimeInterval(0.1))
+            await model.pushToTalkKeyDown(at: pressTime.addingTimeInterval(5))
+        case .escapePromptShowing:
+            await model.pushToTalkKeyDown(at: pressTime)
+            await model.pushToTalkKeyUp(at: pressTime.addingTimeInterval(0.1))
+            #expect(keyPressed(.escape))
+        case .startedByDeepLink:
+            await model.handleDeepLink(.start)
+        }
+        expectNoDifference(model.sessionState, .recording)
+
+        await model.handleShortcutEvent(.pressed(.cancel, at: pressTime.addingTimeInterval(6)))
+        expectNoDifference(log.entries, Self.discarded)
+        expectNoDifference(model.sessionState, .idle)
+
+        await model.pushToTalkKeyUp(at: pressTime.addingTimeInterval(7))
+        await model.pushToTalkAbandoned()
+        #expect(!keyPressed(.character("y")))
+        expectNoDifference(log.entries, Self.discarded)
+        expectNoDifference(model.sessionState, .idle)
+        await prompt.open()
+    }
+
+    @Test
+    func `the Escape prompt confirmed with Y discards the recording the same way`() async throws {
+        let log = RecordingLog()
+        let keys = Mutex<KeyPressHandler?>(nil)
+        let model = makeModelLoggingEveryEndStep(log: log) {
+            $0.keyboardClient.start = { handler in keys.withLock { $0 = handler } }
+        }
+        model.registerKeyboardMonitor()
+        let keyPressed = try #require(keys.withLock { $0 })
+        await model.pushToTalkKeyDown(at: pressTime)
+        await model.pushToTalkKeyUp(at: pressTime.addingTimeInterval(0.1))
+
+        #expect(keyPressed(.escape))
+        #expect(keyPressed(.character("y")))
+        await waitUntil { model.isIdle }
+
+        expectNoDifference(log.entries, Self.discarded)
+    }
+
+    @Test
+    func `a cancel press while no recording runs, before or after one, does nothing`() async {
+        let log = RecordingLog()
+        let model = makeModelLoggingEveryEndStep(log: log)
+
+        await model.handleShortcutEvent(.pressed(.cancel, at: pressTime))
+        await model.pushToTalkKeyDown(at: pressTime.addingTimeInterval(1))
+        await model.pushToTalkKeyUp(at: pressTime.addingTimeInterval(4))
+        await model.handleShortcutEvent(.pressed(.cancel, at: pressTime.addingTimeInterval(5)))
+
+        expectNoDifference(log.entries, ["start", "stop", "unduck", "transcribe", "paste words", "hide"])
+        expectNoDifference(model.sessionState, .idle)
+    }
+
+    @Test
+    func `a cancel press before capture has started belongs to an earlier recording, so the recording that starts keeps running`() async {
+        let log = RecordingLog()
+        let start = AsyncGate()
+        let model = makeModelLoggingEveryEndStep(log: log) {
+            $0.audioClient.startRecording = { _ in
+                log.append("start")
+                await start.wait()
+            }
+        }
+
+        let pressing = Task { await model.pushToTalkKeyDown(at: pressTime) }
+        await start.waitUntilWaiting()
+        await model.handleShortcutEvent(.pressed(.cancel, at: pressTime))
+        await start.open()
+        await pressing.value
+
+        expectNoDifference(log.entries, ["start"])
+        expectNoDifference(model.sessionState, .recording)
+        await model.pushToTalkKeyUp(at: pressTime.addingTimeInterval(3))
+        expectNoDifference(log.entries, ["start", "stop", "unduck", "transcribe", "paste words", "hide"])
+    }
+
+    @Test
+    func `a cancel press once capture runs and before the capsule shows discards the recording when the start finishes`() async {
+        let log = RecordingLog()
+        let capsule = AsyncGate()
+        let model = makeModelLoggingEveryEndStep(log: log) {
+            $0.floatingCapsuleClient.showRecording = { _, _ in await capsule.wait() }
+        }
+
+        let pressing = Task { await model.pushToTalkKeyDown(at: pressTime) }
+        await capsule.waitUntilWaiting()
+        expectNoDifference(model.sessionState, .recording)
+        await model.handleShortcutEvent(.pressed(.cancel, at: pressTime))
+        await capsule.open()
+        await pressing.value
+
+        expectNoDifference(log.entries, Self.discarded)
+        expectNoDifference(model.sessionState, .idle)
+    }
+
+    @Test
+    func `a cancel press while the recording stops or its transcription runs does nothing, and the words are pasted`() async {
+        let log = RecordingLog()
+        let stopping = AsyncGate()
+        let transcribing = AsyncGate()
+        let model = makeModelLoggingEveryEndStep(log: log) {
+            $0.audioClient.stopRecording = {
+                log.append("stop")
+                await stopping.wait()
+                return FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            }
+            $0.transcriptionClient.transcribe = { _, _, _ in
+                log.append("transcribe")
+                await transcribing.wait()
+                return "words"
+            }
+        }
+        await model.pushToTalkKeyDown(at: pressTime)
+
+        let releasing = Task { await model.pushToTalkKeyUp(at: pressTime.addingTimeInterval(3)) }
+        await stopping.waitUntilWaiting()
+        await model.handleShortcutEvent(.pressed(.cancel, at: pressTime.addingTimeInterval(3.1)))
+        await stopping.open()
+        await transcribing.waitUntilWaiting()
+        await model.handleShortcutEvent(.pressed(.cancel, at: pressTime.addingTimeInterval(3.2)))
+        await transcribing.open()
+        await releasing.value
+
+        expectNoDifference(log.entries, ["start", "stop", "unduck", "transcribe", "paste words", "hide"])
+        expectNoDifference(model.sessionState, .idle)
+    }
+
+    @Test(arguments: [
+        ([KeyPress](), KeyPress.escape, [
+            chord(ModifierSet(), kVK_Escape),
+            chord(ModifierSet(option: .either), kVK_Escape),
+            chord(ModifierSet(shift: .either, command: .either), kVK_Escape),
+            chord(ModifierSet(function: true), kVK_Escape),
+            .doubleTap(.key(.escape)),
+        ]),
+        ([], .control("x"), [chord(ModifierSet(control: .either), kVK_ANSI_X), chord(ModifierSet(control: .right, shift: .either), kVK_ANSI_X)]),
+        ([.control("x")], .control("s"), [chord(ModifierSet(control: .either), kVK_ANSI_S), chord(ModifierSet(control: .left, shift: .either), kVK_ANSI_S)]),
+    ])
+    func `the key monitor takes each of these keys during a recording, and cancel refuses every trigger that the monitor reports as that key`(
+        before: [KeyPress],
+        key: KeyPress,
+        triggers: [ShortcutTrigger]
+    ) async throws {
+        let keys = Mutex<KeyPressHandler?>(nil)
+        let model = makeModelLoggingEveryEndStep(log: RecordingLog()) {
+            $0.keyboardClient.start = { handler in keys.withLock { $0 = handler } }
+        }
+        model.registerKeyboardMonitor()
+        let keyPressed = try #require(keys.withLock { $0 })
+        await model.pushToTalkKeyDown(at: pressTime)
+
+        for press in before { try #require(keyPressed(press)) }
+        #expect(keyPressed(key))
+        for trigger in triggers {
+            #expect(ShortcutSettings().refusal(of: trigger, for: .cancel) == .usedDuringRecording, "\(trigger)")
+        }
+    }
+
     @Test
     func `a shortcut recorded in Settings gets its line at the first tick after the engine answers for it, and no other line before`() async {
         let clock = TestClock()
@@ -1051,6 +1233,30 @@ struct AppFeatureRecordingTests {
         }
     }
 
+    enum DictationShortcut: CaseIterable {
+        case held, latched, armedToStop, escapePromptShowing, startedByDeepLink
+    }
+
+    private static let discarded = ["start", "cancel", "unduck", "hide"]
+
+    private func makeModelLoggingEveryEndStep(log: RecordingLog, _ configure: (inout DependencyValues) -> Void = { _ in }) -> AppModel {
+        makeRecordingModel(log: log) {
+            $0.continuousClock = TestClock()
+            $0.transcriptionClient.prepareModelIfNeeded = { _ in }
+            $0.transcriptionClient.transcribe = { _, _, _ in
+                log.append("transcribe")
+                return "words"
+            }
+            $0.pasteClient.paste = { text, _ in
+                log.append("paste \(text)")
+                return .pasted
+            }
+            $0.playbackDuckingClient.stopDucking = { log.append("unduck") }
+            $0.floatingCapsuleClient.hide = { log.append("hide") }
+            configure(&$0)
+        }
+    }
+
     private func makeDeepLinkRecordingModel(log: RecordingLog) -> AppModel {
         makeRecordingModel(log: log) {
             $0.continuousClock = TestClock()
@@ -1096,7 +1302,15 @@ private let space = KeyCode(rawValue: UInt16(kVK_Space))!
 private let optionSpace = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(option: .either), key: space))
 private let aAlone = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(), key: KeyCode(rawValue: UInt16(kVK_ANSI_A))!))
 private let commandShiftV = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(shift: .either, command: .either), key: KeyCode(rawValue: UInt16(kVK_ANSI_V))!))
-private let storageKey: [ShortcutAction: String] = [.dictate: "push_to_talk_shortcut", .pasteLast: "paste_last_transcription_shortcut"]
+private func chord(_ modifiers: ModifierSet, _ keyCode: Int) -> ShortcutTrigger {
+    .chord(KeyChord(modifiers: modifiers, key: KeyCode(rawValue: UInt16(keyCode))!))
+}
+
+private let storageKey: [ShortcutAction: String] = [
+    .dictate: "push_to_talk_shortcut",
+    .pasteLast: "paste_last_transcription_shortcut",
+    .cancel: "cancel_recording_shortcut",
+]
 
 enum ShortcutScreen: CaseIterable {
     case settings

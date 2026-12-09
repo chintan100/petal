@@ -333,9 +333,13 @@ extension AppModel {
         ShortcutSettings(dictate: pushToTalkShortcut, pasteLast: pasteLastTranscriptionShortcut)
     }
 
+    var servedShortcuts: [ShortcutAction: ShortcutTrigger] {
+        shortcutSuspensions > 0 ? [:] : shortcutSettings.served(whileRecording: sessionState == .recording)
+    }
+
     func serveShortcuts() {
         guard !isPreviewMode else { return }
-        shortcutClient.serve(shortcutSuspensions > 0 ? [:] : shortcutSettings.served, accessibilityAuthorized)
+        shortcutClient.serve(servedShortcuts, accessibilityAuthorized)
     }
 
     func suspendShortcuts() -> ShortcutSuspension {
@@ -365,7 +369,14 @@ extension AppModel {
         case .abandoned(.dictate): await pushToTalkAbandoned()
         case .pressed(.pasteLast, _): await pasteLastTranscription()
         case .released(.pasteLast, _), .abandoned(.pasteLast): break
+        case .pressed(.cancel, _): await cancelRecordingFromShortcut()
+        case .released(.cancel, _), .abandoned(.cancel): break
         }
+    }
+
+    private func cancelRecordingFromShortcut() async {
+        guard sessionState == .recording else { return }
+        await endRecording(.cancel)
     }
 
     private func pasteLastTranscription() async {

@@ -273,7 +273,6 @@ private struct TakenKeys: Equatable, Sendable {
 }
 
 private extension KeyCode {
-    static let escape = KeyCode(rawValue: UInt16(kVK_Escape))!
     static let tab = KeyCode(rawValue: UInt16(kVK_Tab))!
 }
 

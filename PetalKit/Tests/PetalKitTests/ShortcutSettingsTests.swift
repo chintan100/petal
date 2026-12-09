@@ -19,8 +19,13 @@ struct ShortcutSettingsTests {
         (ShortcutSettings(pasteLast: .on(optionSpace)), optionSpace, .dictate, .pasteLast),
         (ShortcutSettings(pasteLast: .on(optionSpace)), optionAlone, .dictate, .pasteLast),
         (ShortcutSettings(pasteLast: .on(f5)), fnAlone, .dictate, .pasteLast),
+        (ShortcutSettings(cancel: .on(optionSpace)), optionSpace, .dictate, .cancel),
+        (ShortcutSettings(cancel: .on(optionSpace)), optionAlone, .dictate, .cancel),
+        (ShortcutSettings(cancel: .on(f5)), f5, .pasteLast, .cancel),
+        (ShortcutSettings(dictate: .on(optionAlone)), optionSpace, .cancel, .dictate),
+        (ShortcutSettings(pasteLast: .on(f5)), .doubleTap(.key(KeyCode(rawValue: UInt16(kVK_F5))!)), .cancel, .pasteLast),
     ])
-    func `each action refuses a trigger that one gesture fires with the shortcut of the other`(
+    func `each action refuses a trigger that one gesture fires with the shortcut of another, though cancel's is served only while a recording runs`(
         settings: ShortcutSettings,
         trigger: ShortcutTrigger,
         action: ShortcutAction,
@@ -50,24 +55,28 @@ struct ShortcutSettingsTests {
     }
 
     @Test(arguments: [
-        (ShortcutSettings(dictate: .on(optionSpace), pasteLast: .on(optionSpace)), optionSpace),
-        (ShortcutSettings(dictate: .on(optionSpace), pasteLast: .on(optionSpace)), rightOptionSpace),
-        (ShortcutSettings(pasteLast: .on(optionAlone)), optionSpace),
-        (ShortcutSettings(pasteLast: .on(.doubleTap(.key(space)))), .doubleTap(.key(space))),
+        (ShortcutSettings(dictate: .on(optionSpace), pasteLast: .on(optionSpace)), optionSpace, ShortcutAction.dictate, ShortcutAction.pasteLast),
+        (ShortcutSettings(dictate: .on(optionSpace), pasteLast: .on(optionSpace)), rightOptionSpace, .dictate, .pasteLast),
+        (ShortcutSettings(pasteLast: .on(optionAlone)), optionSpace, .dictate, .pasteLast),
+        (ShortcutSettings(pasteLast: .on(.doubleTap(.key(space)))), .doubleTap(.key(space)), .dictate, .pasteLast),
+        (ShortcutSettings(dictate: .on(leftOptionSpace), cancel: .on(optionSpace)), rightOptionSpace, .pasteLast, .cancel),
+        (ShortcutSettings(cancel: .on(controlX)), controlX, .dictate, .cancel),
     ])
     func `a stored trigger that is not served, because it gives way or its action refuses it, blocks no other action`(
         settings: ShortcutSettings,
-        trigger: ShortcutTrigger
+        trigger: ShortcutTrigger,
+        action: ShortcutAction,
+        stored: ShortcutAction
     ) {
-        #expect(settings.served[.pasteLast] == nil)
-        #expect(settings.refusal(of: trigger, for: .dictate) == nil)
+        #expect(settings.served(whileRecording: true)[stored] == nil)
+        #expect(settings.refusal(of: trigger, for: action) == nil)
     }
 
     @Test
     func `the engine serves the trigger of every action that has one`() {
         let settings = ShortcutSettings(dictate: .on(fnAlone), pasteLast: .on(commandShiftV))
 
-        #expect(settings.served == [.dictate: fnAlone, .pasteLast: commandShiftV])
+        #expect(settings.served(whileRecording: false) == [.dictate: fnAlone, .pasteLast: commandShiftV])
         #expect(settings.service(of: .dictate) == .served(fnAlone))
         #expect(settings.service(of: .pasteLast) == .served(commandShiftV))
     }
@@ -81,9 +90,31 @@ struct ShortcutSettingsTests {
     func `of two stored triggers that one gesture fires together, the engine serves only dictation's`(dictation: ShortcutTrigger, paste: ShortcutTrigger) {
         let settings = ShortcutSettings(dictate: .on(dictation), pasteLast: .on(paste))
 
-        #expect(settings.served == [.dictate: dictation])
+        #expect(settings.served(whileRecording: false) == [.dictate: dictation])
         #expect(settings.service(of: .dictate) == .served(dictation))
         #expect(settings.service(of: .pasteLast) == .yields(paste, to: .dictate))
+    }
+
+    @Test
+    func `cancel is served only while a recording runs, and the other actions either way`() {
+        let settings = ShortcutSettings(dictate: .on(fnAlone), pasteLast: .on(commandShiftV), cancel: .on(commandPeriod))
+
+        #expect(settings.served(whileRecording: false) == [.dictate: fnAlone, .pasteLast: commandShiftV])
+        #expect(settings.served(whileRecording: true) == [.dictate: fnAlone, .pasteLast: commandShiftV, .cancel: commandPeriod])
+        #expect(settings.service(of: .cancel) == .served(commandPeriod))
+    }
+
+    @Test(arguments: [
+        (ShortcutSettings(dictate: .on(optionAlone), cancel: .on(optionSpace)), ShortcutAction.dictate),
+        (ShortcutSettings(pasteLast: .on(f5), cancel: .on(f5)), .pasteLast),
+    ])
+    func `a stored cancel trigger that one gesture fires with another action's yields to it, even while a recording runs`(
+        settings: ShortcutSettings,
+        winner: ShortcutAction
+    ) {
+        #expect(settings.served(whileRecording: true)[.cancel] == nil)
+        #expect(settings.served(whileRecording: true)[winner] == settings[winner].trigger)
+        #expect(settings.service(of: .cancel) == .yields(settings.cancel.trigger!, to: winner))
     }
 
     @Test
@@ -91,22 +122,28 @@ struct ShortcutSettingsTests {
         for action in ShortcutAction.allCases {
             #expect(ShortcutSettings().service(of: action) == .off, "\(action)")
         }
-        #expect(ShortcutSettings().served == [:])
+        #expect(ShortcutSettings().served(whileRecording: true) == [:])
     }
 
     @Test
     func `a stored trigger that its action refuses is off, and the trigger of the other action is served`() {
         let refusedByHand = ShortcutSettings(dictate: .on(spaceAlone), pasteLast: .on(optionAlone))
-        #expect(refusedByHand.served == [:])
+        #expect(refusedByHand.served(whileRecording: false) == [:])
         #expect(refusedByHand.service(of: .dictate) == .off)
         #expect(refusedByHand.service(of: .pasteLast) == .off)
 
         let pasteBesideRefusedDictation = ShortcutSettings(dictate: .on(spaceAlone), pasteLast: .on(fnSpace))
-        #expect(pasteBesideRefusedDictation.served == [.pasteLast: fnSpace])
+        #expect(pasteBesideRefusedDictation.served(whileRecording: false) == [.pasteLast: fnSpace])
         #expect(pasteBesideRefusedDictation.service(of: .pasteLast) == .served(fnSpace))
 
+        for refused in [escapeTwice, optionEscape, controlX, spaceAlone] {
+            let cancelRefusedByHand = ShortcutSettings(cancel: .on(refused))
+            #expect(cancelRefusedByHand.served(whileRecording: true) == [:], "\(refused)")
+            #expect(cancelRefusedByHand.service(of: .cancel) == .off, "\(refused)")
+        }
+
         let pasteAlone = ShortcutSettings(pasteLast: .on(optionSpace))
-        #expect(pasteAlone.served == [.pasteLast: optionSpace])
+        #expect(pasteAlone.served(whileRecording: false) == [.pasteLast: optionSpace])
         #expect(pasteAlone.service(of: .dictate) == .off)
     }
 
@@ -114,11 +151,13 @@ struct ShortcutSettingsTests {
     func `each action reads and writes its own setting`() {
         var settings = ShortcutSettings()
         settings[.pasteLast] = .on(commandShiftV)
+        settings[.cancel] = .on(commandPeriod)
         settings[.dictate] = .on(fnAlone)
 
-        #expect(settings == ShortcutSettings(dictate: .on(fnAlone), pasteLast: .on(commandShiftV)))
+        #expect(settings == ShortcutSettings(dictate: .on(fnAlone), pasteLast: .on(commandShiftV), cancel: .on(commandPeriod)))
         #expect(settings[.dictate] == .on(fnAlone))
         #expect(settings[.pasteLast] == .on(commandShiftV))
+        #expect(settings[.cancel] == .on(commandPeriod))
     }
 }
 
@@ -134,4 +173,8 @@ private let rightCommandAlone = ShortcutTrigger.chord(KeyChord(modifiers: Modifi
 private let fnAlone = ShortcutTrigger.chord(SingleKey.function.chord)
 private let f5 = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(), key: KeyCode(rawValue: UInt16(kVK_F5))!))
 private let f13 = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(), key: KeyCode(rawValue: UInt16(kVK_F13))!))
+private let commandPeriod = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(command: .either), key: KeyCode(rawValue: UInt16(kVK_ANSI_Period))!))
+private let escapeTwice = ShortcutTrigger.doubleTap(.key(.escape))
+private let optionEscape = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(option: .either), key: .escape))
+private let controlX = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(control: .either), key: KeyCode(rawValue: UInt16(kVK_ANSI_X))!))
 private let commandShiftV = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(shift: .either, command: .either), key: KeyCode(rawValue: UInt16(kVK_ANSI_V))!))

@@ -1,6 +1,8 @@
 import Carbon.HIToolbox
 
 public extension KeyCode {
+    static let escape = KeyCode(rawValue: UInt16(kVK_Escape))!
+
     var mayStandAlone: Bool { Self.standAlone.contains(rawValue) }
 
     private static let standAlone = Set([
@@ -17,6 +19,7 @@ public extension KeyCode {
 public enum ShortcutRefusal: Hashable, Sendable {
     case needsModifier
     case needsKey
+    case usedDuringRecording
     case alsoFires(ShortcutAction)
 }
 
@@ -27,6 +30,9 @@ extension ShortcutAction {
             if case let .chord(chord) = trigger, chord.occursInTyping { return .needsModifier }
             return nil
         case .pasteLast:
+            return trigger.refusalForAnIrreversibleAction
+        case .cancel:
+            if trigger.onePress.isUsedDuringRecording { return .usedDuringRecording }
             return trigger.refusalForAnIrreversibleAction
         }
     }
@@ -44,6 +50,15 @@ private extension KeyChord {
         guard let key else { return false }
         return !key.mayStandAlone && !modifiers.hasModifierOtherThanShift
     }
+
+    var isUsedDuringRecording: Bool {
+        guard let key else { return false }
+        return key == .escape || KeyCode.sendNowKeys.contains(key) && modifiers.control != nil && modifiers.option == nil && modifiers.command == nil
+    }
+}
+
+private extension KeyCode {
+    static let sendNowKeys = Set([kVK_ANSI_X, kVK_ANSI_S].map { KeyCode(rawValue: UInt16($0))! })
 }
 
 public extension ModifierSet {

@@ -26,6 +26,7 @@ public enum ShortcutNotice: Equatable, Sendable {
         case .fnStartsDictation: "Pressing fn twice also starts macOS Dictation. Change “Press 🌐︎ key to” in System Settings > Keyboard."
         case .yields(to: .dictate): "This shortcut conflicts with the dictation shortcut, so it is off. Choose another one."
         case .yields(to: .pasteLast): "This shortcut conflicts with the paste shortcut, so it is off. Choose another one."
+        case .yields(to: .cancel): "This shortcut conflicts with the cancel shortcut, so it is off. Choose another one."
         }
     }
 }

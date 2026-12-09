@@ -166,6 +166,7 @@ public final class OnboardingModel {
     @ObservationIgnored @Dependency(\.soundClient) private var soundClient
     @ObservationIgnored @Shared(.pushToTalkShortcut) private var pushToTalkShortcut: ShortcutSetting
     @ObservationIgnored @Shared(.pasteLastTranscriptionShortcut) private var pasteLastTranscriptionShortcut: ShortcutSetting
+    @ObservationIgnored @Shared(.cancelRecordingShortcut) private var cancelRecordingShortcut: ShortcutSetting
     @ObservationIgnored @Dependency(\.date.now) private var now
     @ObservationIgnored private var lastPageTransitionDate: Date?
     @ObservationIgnored private let isPreviewMode: Bool
@@ -206,13 +207,14 @@ public final class OnboardingModel {
     }
 
     public var shortcutSettings: ShortcutSettings {
-        ShortcutSettings(dictate: pushToTalkShortcut, pasteLast: pasteLastTranscriptionShortcut)
+        ShortcutSettings(dictate: pushToTalkShortcut, pasteLast: pasteLastTranscriptionShortcut, cancel: cancelRecordingShortcut)
     }
 
     public func storeShortcut(_ setting: ShortcutSetting, for action: ShortcutAction) {
         switch action {
         case .dictate: $pushToTalkShortcut.withLock { $0 = setting }
         case .pasteLast: $pasteLastTranscriptionShortcut.withLock { $0 = setting }
+        case .cancel: $cancelRecordingShortcut.withLock { $0 = setting }
         }
         onShortcutRecorded?()
     }

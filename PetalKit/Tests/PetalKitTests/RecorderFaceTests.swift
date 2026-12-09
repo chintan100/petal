@@ -79,6 +79,8 @@ struct RecorderFaceTests {
         (.trigger(.needsKey), "Add a key, such as Space or a letter."),
         (.trigger(.alsoFires(.dictate)), "Conflicts with the dictation shortcut."),
         (.trigger(.alsoFires(.pasteLast)), "Conflicts with the paste shortcut."),
+        (.trigger(.alsoFires(.cancel)), "Conflicts with the cancel shortcut."),
+        (.trigger(.usedDuringRecording), "Petal uses that key during a recording."),
         (.bothSides, "Use one side of that modifier."),
         (.keyTaken, "macOS or another app uses that key."),
     ])

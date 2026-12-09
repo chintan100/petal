@@ -13,7 +13,7 @@ struct ShortcutConflictAgreementTests {
             let triggers = TriggerPick.pair(using: &random)
             guard !triggers[.dictate]!.conflicts(with: triggers[.pasteLast]!) else { continue }
             allowed += 1
-            for performer in ShortcutAction.allCases {
+            for performer in TriggerPick.pairActions {
                 let other = performer.other
                 let avoiding = Gesture(performing: triggers[performer]!, .avoiding(triggers[other]!), using: &random)
                 guard !avoiding.play(onEngineServing: triggers).presses(other) else {
@@ -72,8 +72,10 @@ private struct TriggerPick {
 
     var trigger: ShortcutTrigger
 
+    static let pairActions: [ShortcutAction] = [.dictate, .pasteLast]
+
     static func pair(using random: inout SplitMix64) -> [ShortcutAction: ShortcutTrigger] {
-        Dictionary(uniqueKeysWithValues: ShortcutAction.allCases.map { ($0, TriggerPick(for: $0, using: &random).trigger) })
+        Dictionary(uniqueKeysWithValues: pairActions.map { ($0, TriggerPick(for: $0, using: &random).trigger) })
     }
 
     init(for action: ShortcutAction, using random: inout SplitMix64) {

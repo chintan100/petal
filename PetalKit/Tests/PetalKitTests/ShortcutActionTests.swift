@@ -10,7 +10,6 @@ struct ShortcutActionTests {
         chord(ModifierSet(function: true), kVK_ANSI_A),
         chord(ModifierSet(command: .either), kVK_ANSI_C),
         chord(ModifierSet(control: .either), kVK_LeftArrow),
-        chord(ModifierSet(control: .either), kVK_Escape),
         chord(ModifierSet(), kVK_F1),
         chord(ModifierSet(), kVK_F13),
         chord(ModifierSet(), kVK_F20),
@@ -42,9 +41,10 @@ struct ShortcutActionTests {
         .doubleTap(.modifier(.command, .either)),
         .doubleTap(.modifier(.shift, .right)),
     ])
-    func `dictation accepts a press without a key, and paste refuses it because it needs a key`(trigger: ShortcutTrigger) {
+    func `dictation accepts a press without a key, and paste and cancel refuse it because each needs a key`(trigger: ShortcutTrigger) {
         #expect(ShortcutAction.dictate.refusal(of: trigger) == nil)
         #expect(ShortcutAction.pasteLast.refusal(of: trigger) == .needsKey)
+        #expect(ShortcutAction.cancel.refusal(of: trigger) == .needsKey)
     }
 
     @Test(arguments: [
@@ -55,7 +55,6 @@ struct ShortcutActionTests {
         chord(ModifierSet(), kVK_Return),
         chord(ModifierSet(), kVK_Tab),
         chord(ModifierSet(), kVK_Delete),
-        chord(ModifierSet(), kVK_Escape),
         chord(ModifierSet(), kVK_LeftArrow),
         chord(ModifierSet(), kVK_UpArrow),
         chord(ModifierSet(shift: .either), kVK_ANSI_A),
@@ -69,11 +68,54 @@ struct ShortcutActionTests {
     }
 
     @Test(arguments: [kVK_ANSI_A, kVK_ANSI_1, kVK_Space, kVK_Return, kVK_Delete, kVK_LeftArrow])
-    func `dictation accepts a typing or editing key pressed twice, and paste refuses it because it needs a modifier`(keyCode: Int) {
+    func `dictation accepts a typing or editing key pressed twice, and paste and cancel refuse it because each needs a modifier`(keyCode: Int) {
         let trigger = ShortcutTrigger.doubleTap(.key(key(keyCode)))
 
         #expect(ShortcutAction.dictate.refusal(of: trigger) == nil)
         #expect(ShortcutAction.pasteLast.refusal(of: trigger) == .needsModifier)
+        #expect(ShortcutAction.cancel.refusal(of: trigger) == .needsModifier)
+    }
+
+    @Test(arguments: [
+        chord(ModifierSet(), kVK_Escape),
+        chord(ModifierSet(shift: .either), kVK_Escape),
+        .doubleTap(.key(key(kVK_Escape))),
+    ])
+    func `cancel refuses Escape alone, with Shift or twice, because Petal uses it during a recording, and paste wants a modifier`(
+        trigger: ShortcutTrigger
+    ) {
+        #expect(ShortcutAction.cancel.refusal(of: trigger) == .usedDuringRecording)
+        #expect(ShortcutAction.pasteLast.refusal(of: trigger) == .needsModifier)
+    }
+
+    @Test(arguments: [
+        chord(ModifierSet(control: .either), kVK_Escape),
+        chord(ModifierSet(option: .right), kVK_Escape),
+        chord(ModifierSet(shift: .either, command: .either), kVK_Escape),
+        chord(ModifierSet(function: true), kVK_Escape),
+        chord(ModifierSet(control: .either), kVK_ANSI_X),
+        chord(ModifierSet(control: .left, shift: .either), kVK_ANSI_X),
+        chord(ModifierSet(control: .either, function: true), kVK_ANSI_X),
+        chord(ModifierSet(control: .either), kVK_ANSI_S),
+        chord(ModifierSet(control: .right, shift: .either), kVK_ANSI_S),
+    ])
+    func `cancel refuses Escape with a modifier, and Control-X and Control-S of Send Now, because Petal uses them during a recording, and the other actions accept them`(
+        trigger: ShortcutTrigger
+    ) {
+        #expect(ShortcutAction.cancel.refusal(of: trigger) == .usedDuringRecording)
+        #expect(ShortcutAction.dictate.refusal(of: trigger) == nil)
+        #expect(ShortcutAction.pasteLast.refusal(of: trigger) == nil)
+    }
+
+    @Test(arguments: [
+        chord(ModifierSet(control: .either, option: .either), kVK_ANSI_X),
+        chord(ModifierSet(control: .either, command: .either), kVK_ANSI_X),
+        chord(ModifierSet(option: .either), kVK_ANSI_X),
+        chord(ModifierSet(control: .either, command: .either), kVK_ANSI_S),
+        chord(ModifierSet(command: .either), kVK_ANSI_S),
+    ])
+    func `cancel accepts X and S with Option or Command, which Send Now does not take`(trigger: ShortcutTrigger) {
+        #expect(ShortcutAction.cancel.refusal(of: trigger) == nil)
     }
 
     @Test(arguments: ShortcutAction.allCases)
@@ -86,11 +128,13 @@ struct ShortcutActionTests {
     }
 
     @Test
-    func `of every key code pressed twice, paste takes only the keys that can be pressed alone, and dictation takes each`() {
+    func `of every key code pressed twice, paste and cancel take only the keys that can be pressed alone, and dictation takes each`() {
         let keys = (UInt16.min...UInt16.max).compactMap(KeyCode.init(rawValue:))
-        let pasteTakes = keys.filter { ShortcutAction.pasteLast.refusal(of: .doubleTap(.key($0))) == nil }
 
-        #expect(Set(pasteTakes.map { Int($0.rawValue) }) == keysThatStandAlone)
+        for action in [ShortcutAction.pasteLast, .cancel] {
+            let takes = keys.filter { action.refusal(of: .doubleTap(.key($0))) == nil }
+            #expect(Set(takes.map { Int($0.rawValue) }) == keysThatStandAlone, "\(action)")
+        }
         #expect(keys.allSatisfy { ShortcutAction.dictate.refusal(of: .doubleTap(.key($0))) == nil })
     }
 }
