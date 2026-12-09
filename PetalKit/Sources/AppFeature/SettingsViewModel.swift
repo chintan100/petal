@@ -76,6 +76,7 @@ public final class SettingsViewModel {
         set {
             $pushToTalkShortcut.withLock { $0 = newValue }
             appModel.shortcutRecorded()
+            readShortcutNotice()
         }
     }
 
@@ -83,9 +84,24 @@ public final class SettingsViewModel {
         appModel.suspendShortcuts()
     }
 
-    public var shortcutNeedsAccessibility: Bool {
-        guard !accessibilityAuthorized, case .eventTap? = ShortcutAction.dictate.acceptedTrigger(in: pushToTalkShortcut)?.route else { return false }
-        return true
+    public private(set) var shortcutNotice: ShortcutNotice?
+
+    public func watchShortcutNotice() async {
+        while !Task.isCancelled {
+            readShortcutNotice()
+            try? await appModel.clock.sleep(for: .seconds(1))
+        }
+    }
+
+    private func readShortcutNotice() {
+        let shortcuts = appModel.shortcutClient
+        let notice = ShortcutNotice(ShortcutFacts(
+            trigger: ShortcutAction.dictate.acceptedTrigger(in: pushToTalkShortcut),
+            health: shortcuts.health()[.dictate],
+            isSecureInputEnabled: shortcuts.isSecureInputEnabled(),
+            globeKeyAction: shortcuts.globeKeyAction()
+        ))
+        if shortcutNotice != notice { shortcutNotice = notice }
     }
 
     public var shortcutDescription: String {

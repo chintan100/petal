@@ -767,19 +767,108 @@ struct AppFeatureRecordingTests {
     }
 
     @Test
-    func `Settings says that a shortcut needs Accessibility only when the event tap must serve it and cannot`() {
-        let model = makeModel { _ in }
+    func `a shortcut recorded in Settings gets its line at the first tick after the engine answers for it, and no other line before`() async {
+        let clock = TestClock()
+        let facts = LockIsolated(ShortcutFactsSource(health: [.dictate: .hotKeyRefused], globeKeyAction: .showEmojiAndSymbols))
+        let model = makeModel(clock: clock, facts: facts)
+        model.$pushToTalkShortcut.withLock { $0 = .on(optionSpace) }
+        let settings = withDependencies(from: model) { SettingsViewModel(appModel: model) }
+        let watching = Task { await settings.watchShortcutNotice() }
+        await nextRead(of: facts, on: clock)
+        #expect(settings.shortcutNotice == .hotKeyRefused)
+
+        let recording = settings.suspendShortcuts()
+        settings.shortcut = .on(fnAlone)
+        #expect(settings.shortcutNotice == nil)
+
+        recording.end()
+        #expect(facts.value.served == [.dictate: fnAlone])
+        await nextRead(of: facts, on: clock)
+        #expect(settings.shortcutNotice == nil)
+
+        facts.withValue { $0.health = [.dictate: .needsPermission] }
+        await nextRead(of: facts, on: clock)
+        #expect(settings.shortcutNotice == .needsAccessibility)
+
+        let nextRecording = settings.suspendShortcuts()
+        await nextRead(of: facts, on: clock)
+        #expect(settings.shortcutNotice == nil)
+
+        nextRecording.end()
+        watching.cancel()
+        await watching.value
+    }
+
+    @Test
+    func `Settings says nothing about Accessibility for a lone modifier that the engine serves with Input Monitoring`() async {
+        let clock = TestClock()
+        let facts = LockIsolated(ShortcutFactsSource(health: [.dictate: .needsPermission]))
+        let model = makeModel(clock: clock, facts: facts)
+        model.$pushToTalkShortcut.withLock { $0 = .on(fnAlone) }
+        let settings = withDependencies(from: model) { SettingsViewModel(appModel: model) }
+        let watching = Task { await settings.watchShortcutNotice() }
+        await nextRead(of: facts, on: clock)
+        #expect(settings.shortcutNotice == .needsAccessibility)
+
+        facts.withValue { $0.health = [.dictate: .live] }
+        await nextRead(of: facts, on: clock)
+
+        #expect(!settings.accessibilityAuthorized)
+        #expect(settings.shortcutNotice == nil)
+        watching.cancel()
+        await watching.value
+    }
+
+    @Test
+    func `a stored shortcut that dictation does not accept has no line, even while the engine still answers for the one served before`() async {
+        let clock = TestClock()
+        let facts = LockIsolated(ShortcutFactsSource(health: [.dictate: .needsPermission]))
+        let model = makeModel(clock: clock, facts: facts)
+        model.$pushToTalkShortcut.withLock { $0 = .on(fnAlone) }
+        let settings = withDependencies(from: model) { SettingsViewModel(appModel: model) }
+        let watching = Task { await settings.watchShortcutNotice() }
+        await nextRead(of: facts, on: clock)
+        #expect(settings.shortcutNotice == .needsAccessibility)
+
+        model.$pushToTalkShortcut.withLock { $0 = .on(aAlone) }
+        await nextRead(of: facts, on: clock)
+
+        #expect(settings.shortcutNotice == nil)
+        watching.cancel()
+        await watching.value
+    }
+
+    @Test
+    func `while Settings watches, the notice follows the facts each second, and nothing is read after it stops`() async {
+        let clock = TestClock()
+        let facts = LockIsolated(ShortcutFactsSource(health: [.dictate: .live], isSecureInputEnabled: true))
+        let model = makeModel(clock: clock, facts: facts)
+        model.$pushToTalkShortcut.withLock { $0 = .on(fnAlone) }
         let settings = withDependencies(from: model) { SettingsViewModel(appModel: model) }
 
-        settings.shortcut = .off
-        #expect(!settings.shortcutNeedsAccessibility)
-        settings.shortcut = .on(optionSpace)
-        #expect(!settings.shortcutNeedsAccessibility)
-        settings.shortcut = .on(fnAlone)
-        #expect(settings.shortcutNeedsAccessibility)
+        let watching = Task { await settings.watchShortcutNotice() }
+        await nextRead(of: facts, on: clock)
+        #expect(settings.shortcutNotice == .secureInputHidesOtherKeys)
 
-        model.accessibilityAuthorized = true
-        #expect(!settings.shortcutNeedsAccessibility)
+        facts.withValue {
+            $0.isSecureInputEnabled = false
+            $0.globeKeyAction = .showEmojiAndSymbols
+        }
+        await nextRead(of: facts, on: clock)
+        #expect(settings.shortcutNotice == .fnShowsEmoji)
+
+        facts.withValue { $0.health = [.dictate: .notListening] }
+        await nextRead(of: facts, on: clock)
+        #expect(settings.shortcutNotice == .notListening)
+
+        watching.cancel()
+        await watching.value
+        let reads = facts.value.reads
+        facts.withValue { $0.health = [.dictate: .live] }
+        await clock.advance(by: .seconds(5))
+
+        #expect(facts.value.reads == reads)
+        #expect(settings.shortcutNotice == .notListening)
     }
 
     @Test
@@ -799,6 +888,34 @@ struct AppFeatureRecordingTests {
 
     private func waitUntil(_ condition: () -> Bool) async {
         while !condition(), !Task.isCancelled { await Task.yield() }
+    }
+
+    /// A test clock resumes only the sleeps that started before it moves, so it moves again until Settings has read.
+    private func nextRead(of facts: LockIsolated<ShortcutFactsSource>, on clock: TestClock<Duration>) async {
+        let reads = facts.value.reads
+        while facts.value.reads == reads, !Task.isCancelled {
+            await clock.advance(by: .seconds(1))
+        }
+    }
+
+    private func makeModel(clock: TestClock<Duration>, facts: LockIsolated<ShortcutFactsSource>) -> AppModel {
+        makeModel {
+            $0.continuousClock = clock
+            $0.shortcutClient.serve = { triggers, _ in
+                facts.withValue {
+                    $0.served = triggers
+                    $0.health = [:]
+                }
+            }
+            $0.shortcutClient.health = { facts.value.health }
+            $0.shortcutClient.isSecureInputEnabled = {
+                facts.withValue {
+                    $0.reads += 1
+                    return $0.isSecureInputEnabled
+                }
+            }
+            $0.shortcutClient.globeKeyAction = { facts.value.globeKeyAction }
+        }
     }
 
     private func makeRecordingModel(
@@ -876,9 +993,19 @@ struct AppFeatureRecordingTests {
 private let pressTime = Date(timeIntervalSince1970: 0)
 
 private struct NoAudio: Error {}
+
+private struct ShortcutFactsSource {
+    var served: [ShortcutAction: ShortcutTrigger] = [:]
+    var health: [ShortcutAction: ShortcutHealth]
+    var isSecureInputEnabled = false
+    var globeKeyAction: GlobeKeyAction?
+    var reads = 0
+}
+
 private let fnAlone = ShortcutTrigger.chord(SingleKey.function.chord)
 private let space = KeyCode(rawValue: UInt16(kVK_Space))!
 private let optionSpace = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(option: .either), key: space))
+private let aAlone = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(), key: KeyCode(rawValue: UInt16(kVK_ANSI_A))!))
 
 private enum ShortcutStep: Equatable, Sendable {
     case served([ShortcutAction: ShortcutTrigger])

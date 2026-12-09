@@ -18,12 +18,13 @@ struct GeneralPane: View {
                 ) {
                     VStack(alignment: .trailing, spacing: 4) {
                         ShortcutRecorder(setting: $viewModel.shortcut, suspend: { viewModel.suspendShortcuts() })
-                        if viewModel.shortcutNeedsAccessibility {
-                            Text("This shortcut needs Accessibility access.")
+                        if let notice = viewModel.shortcutNotice {
+                            Text(notice.message)
                                 .font(.caption)
                                 .foregroundStyle(.orange)
                         }
                     }
+                    .task { await viewModel.watchShortcutNotice() }
                 }
 
                 SettingsCardDivider()
