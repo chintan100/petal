@@ -11,6 +11,7 @@ public enum ShortcutNotice: Equatable, Sendable {
     case fnChangesInputSource
     case fnShowsEmoji
     case fnStartsDictation
+    case yields(to: ShortcutAction)
 
     public var message: String {
         switch self {
@@ -23,12 +24,14 @@ public enum ShortcutNotice: Equatable, Sendable {
         case .fnChangesInputSource: "Pressing fn also changes the input source. Change “Press 🌐︎ key to” in System Settings > Keyboard."
         case .fnShowsEmoji: "Pressing fn also opens Emoji & Symbols. Change “Press 🌐︎ key to” in System Settings > Keyboard."
         case .fnStartsDictation: "Pressing fn twice also starts macOS Dictation. Change “Press 🌐︎ key to” in System Settings > Keyboard."
+        case .yields(to: .dictate): "This shortcut conflicts with the dictation shortcut, so it is off. Choose another one."
+        case .yields(to: .pasteLast): "This shortcut conflicts with the paste shortcut, so it is off. Choose another one."
         }
     }
 }
 
 struct ShortcutFacts: Equatable, Sendable {
-    var trigger: ShortcutTrigger?
+    var service: ShortcutService
     var health: ShortcutHealth?
     var isSecureInputEnabled = false
     var globeKeyAction: GlobeKeyAction?
@@ -36,7 +39,15 @@ struct ShortcutFacts: Equatable, Sendable {
 
 extension ShortcutNotice {
     init?(_ facts: ShortcutFacts) {
-        guard let trigger = facts.trigger, let health = facts.health else { return nil }
+        switch facts.service {
+        case .off: return nil
+        case let .yields(_, to: other): self = .yields(to: other)
+        case let .served(trigger): self.init(served: trigger, facts)
+        }
+    }
+
+    private init?(served trigger: ShortcutTrigger, _ facts: ShortcutFacts) {
+        guard let health = facts.health else { return nil }
         switch health {
         case .needsPermission: self = .needsAccessibility
         case .notListening: self = .notListening

@@ -6,7 +6,24 @@ import Testing
 
 struct ShortcutNoticeTests {
     @Test(arguments: [
-        (facts(nil, .needsPermission, secureInput: true, globe: .showEmojiAndSymbols), nil),
+        (ShortcutFacts(service: .yields(.optionSpace, to: .dictate), health: nil), ShortcutNotice.yields(to: .dictate)),
+        (ShortcutFacts(service: .yields(.optionSpace, to: .dictate), health: .needsPermission, isSecureInputEnabled: true), .yields(to: .dictate)),
+        (ShortcutFacts(service: .off, health: .needsPermission, isSecureInputEnabled: true, globeKeyAction: .showEmojiAndSymbols), nil),
+    ] as [(ShortcutFacts, ShortcutNotice?)])
+    func `a shortcut that gives way to another action's says so whatever the engine says, and no shortcut has no line`(
+        facts: ShortcutFacts,
+        expected: ShortcutNotice?
+    ) {
+        #expect(ShortcutNotice(facts) == expected)
+    }
+
+    @Test
+    func `the line of a shortcut that gives way names the shortcut it conflicts with`() {
+        #expect(ShortcutNotice.yields(to: .dictate).message == "This shortcut conflicts with the dictation shortcut, so it is off. Choose another one.")
+        #expect(ShortcutNotice.yields(to: .pasteLast).message == "This shortcut conflicts with the paste shortcut, so it is off. Choose another one.")
+    }
+
+    @Test(arguments: [
         (facts(.fn, .needsPermission, secureInput: true, globe: .showEmojiAndSymbols), .needsAccessibility),
         (facts(.rightOptionSpace, .needsPermission), .needsAccessibility),
         (facts(.rightOptionSpace, .notListening, secureInput: true), .notListening),
@@ -81,12 +98,12 @@ struct ShortcutNoticeTests {
 }
 
 private func facts(
-    _ trigger: ShortcutTrigger?,
+    _ trigger: ShortcutTrigger,
     _ health: ShortcutHealth?,
     secureInput: Bool = false,
     globe: GlobeKeyAction? = nil
 ) -> ShortcutFacts {
-    ShortcutFacts(trigger: trigger, health: health, isSecureInputEnabled: secureInput, globeKeyAction: globe)
+    ShortcutFacts(service: .served(trigger), health: health, isSecureInputEnabled: secureInput, globeKeyAction: globe)
 }
 
 private extension ShortcutTrigger {

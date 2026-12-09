@@ -82,31 +82,38 @@ public final class SettingsViewModel {
         case .pasteLast: $pasteLastTranscriptionShortcut.withLock { $0 = setting }
         }
         appModel.serveShortcuts()
-        readShortcutNotice()
+        readShortcutNotices()
     }
 
     public func suspendShortcuts() -> ShortcutSuspension {
         appModel.suspendShortcuts()
     }
 
-    public private(set) var shortcutNotice: ShortcutNotice?
+    public private(set) var shortcutNotices: [ShortcutAction: ShortcutNotice] = [:]
 
-    public func watchShortcutNotice() async {
+    public func watchShortcutNotices() async {
         while !Task.isCancelled {
-            readShortcutNotice()
+            readShortcutNotices()
             try? await appModel.clock.sleep(for: .seconds(1))
         }
     }
 
-    private func readShortcutNotice() {
+    private func readShortcutNotices() {
         let shortcuts = appModel.shortcutClient
-        let notice = ShortcutNotice(ShortcutFacts(
-            trigger: shortcutSettings.service(of: .dictate).trigger,
-            health: shortcuts.health()[.dictate],
-            isSecureInputEnabled: shortcuts.isSecureInputEnabled(),
-            globeKeyAction: shortcuts.globeKeyAction()
-        ))
-        if shortcutNotice != notice { shortcutNotice = notice }
+        let settings = shortcutSettings
+        let health = shortcuts.health()
+        let isSecureInputEnabled = shortcuts.isSecureInputEnabled()
+        let globeKeyAction = shortcuts.globeKeyAction()
+        var notices: [ShortcutAction: ShortcutNotice] = [:]
+        for action in ShortcutAction.allCases {
+            notices[action] = ShortcutNotice(ShortcutFacts(
+                service: settings.service(of: action),
+                health: health[action],
+                isSecureInputEnabled: isSecureInputEnabled,
+                globeKeyAction: globeKeyAction
+            ))
+        }
+        if shortcutNotices != notices { shortcutNotices = notices }
     }
 
     public var shortcutDescription: String {

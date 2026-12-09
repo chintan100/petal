@@ -834,26 +834,26 @@ struct AppFeatureRecordingTests {
         let model = makeModel(clock: clock, facts: facts)
         model.$pushToTalkShortcut.withLock { $0 = .on(optionSpace) }
         let settings = withDependencies(from: model) { SettingsViewModel(appModel: model) }
-        let watching = Task { await settings.watchShortcutNotice() }
+        let watching = Task { await settings.watchShortcutNotices() }
         await nextRead(of: facts, on: clock)
-        #expect(settings.shortcutNotice == .hotKeyRefused)
+        #expect(settings.shortcutNotices[.dictate] == .hotKeyRefused)
 
         let recording = settings.suspendShortcuts()
         settings.storeShortcut(.on(fnAlone), for: .dictate)
-        #expect(settings.shortcutNotice == nil)
+        #expect(settings.shortcutNotices[.dictate] == nil)
 
         recording.end()
         #expect(facts.value.served == [.dictate: fnAlone])
         await nextRead(of: facts, on: clock)
-        #expect(settings.shortcutNotice == nil)
+        #expect(settings.shortcutNotices[.dictate] == nil)
 
         facts.withValue { $0.health = [.dictate: .needsPermission] }
         await nextRead(of: facts, on: clock)
-        #expect(settings.shortcutNotice == .needsAccessibility)
+        #expect(settings.shortcutNotices[.dictate] == .needsAccessibility)
 
         let nextRecording = settings.suspendShortcuts()
         await nextRead(of: facts, on: clock)
-        #expect(settings.shortcutNotice == nil)
+        #expect(settings.shortcutNotices[.dictate] == nil)
 
         nextRecording.end()
         watching.cancel()
@@ -867,15 +867,15 @@ struct AppFeatureRecordingTests {
         let model = makeModel(clock: clock, facts: facts)
         model.$pushToTalkShortcut.withLock { $0 = .on(fnAlone) }
         let settings = withDependencies(from: model) { SettingsViewModel(appModel: model) }
-        let watching = Task { await settings.watchShortcutNotice() }
+        let watching = Task { await settings.watchShortcutNotices() }
         await nextRead(of: facts, on: clock)
-        #expect(settings.shortcutNotice == .needsAccessibility)
+        #expect(settings.shortcutNotices[.dictate] == .needsAccessibility)
 
         facts.withValue { $0.health = [.dictate: .live] }
         await nextRead(of: facts, on: clock)
 
         #expect(!settings.accessibilityAuthorized)
-        #expect(settings.shortcutNotice == nil)
+        #expect(settings.shortcutNotices[.dictate] == nil)
         watching.cancel()
         await watching.value
     }
@@ -887,14 +887,14 @@ struct AppFeatureRecordingTests {
         let model = makeModel(clock: clock, facts: facts)
         model.$pushToTalkShortcut.withLock { $0 = .on(fnAlone) }
         let settings = withDependencies(from: model) { SettingsViewModel(appModel: model) }
-        let watching = Task { await settings.watchShortcutNotice() }
+        let watching = Task { await settings.watchShortcutNotices() }
         await nextRead(of: facts, on: clock)
-        #expect(settings.shortcutNotice == .needsAccessibility)
+        #expect(settings.shortcutNotices[.dictate] == .needsAccessibility)
 
         model.$pushToTalkShortcut.withLock { $0 = .on(aAlone) }
         await nextRead(of: facts, on: clock)
 
-        #expect(settings.shortcutNotice == nil)
+        #expect(settings.shortcutNotices[.dictate] == nil)
         watching.cancel()
         await watching.value
     }
@@ -907,20 +907,20 @@ struct AppFeatureRecordingTests {
         model.$pushToTalkShortcut.withLock { $0 = .on(fnAlone) }
         let settings = withDependencies(from: model) { SettingsViewModel(appModel: model) }
 
-        let watching = Task { await settings.watchShortcutNotice() }
+        let watching = Task { await settings.watchShortcutNotices() }
         await nextRead(of: facts, on: clock)
-        #expect(settings.shortcutNotice == .secureInputHidesOtherKeys)
+        #expect(settings.shortcutNotices[.dictate] == .secureInputHidesOtherKeys)
 
         facts.withValue {
             $0.isSecureInputEnabled = false
             $0.globeKeyAction = .showEmojiAndSymbols
         }
         await nextRead(of: facts, on: clock)
-        #expect(settings.shortcutNotice == .fnShowsEmoji)
+        #expect(settings.shortcutNotices[.dictate] == .fnShowsEmoji)
 
         facts.withValue { $0.health = [.dictate: .notListening] }
         await nextRead(of: facts, on: clock)
-        #expect(settings.shortcutNotice == .notListening)
+        #expect(settings.shortcutNotices[.dictate] == .notListening)
 
         watching.cancel()
         await watching.value
@@ -929,7 +929,35 @@ struct AppFeatureRecordingTests {
         await clock.advance(by: .seconds(5))
 
         #expect(facts.value.reads == reads)
-        #expect(settings.shortcutNotice == .notListening)
+        #expect(settings.shortcutNotices[.dictate] == .notListening)
+    }
+
+    @Test
+    func `each recorder in Settings gets its own line, and paste says while dictation's shortcut keeps its own off`() async {
+        let clock = TestClock()
+        let facts = LockIsolated(ShortcutFactsSource(health: [:]))
+        let model = makeModel(clock: clock, facts: facts)
+        model.$pushToTalkShortcut.withLock { $0 = .on(optionSpace) }
+        model.$pasteLastTranscriptionShortcut.withLock { $0 = .on(optionSpace) }
+        model.serveShortcuts()
+        facts.withValue { $0.health = [.dictate: .live] }
+        let settings = withDependencies(from: model) { SettingsViewModel(appModel: model) }
+        let watching = Task { await settings.watchShortcutNotices() }
+        await nextRead(of: facts, on: clock)
+        #expect(settings.shortcutNotices == [.pasteLast: .yields(to: .dictate)])
+
+        settings.storeShortcut(.on(fnAlone), for: .dictate)
+        #expect(facts.value.served == [.dictate: fnAlone, .pasteLast: optionSpace])
+        #expect(settings.shortcutNotices.isEmpty)
+
+        facts.withValue {
+            $0.health = [.dictate: .live, .pasteLast: .needsPermission]
+            $0.isSecureInputEnabled = true
+        }
+        await nextRead(of: facts, on: clock)
+        #expect(settings.shortcutNotices == [.dictate: .secureInputHidesOtherKeys, .pasteLast: .needsAccessibility])
+        watching.cancel()
+        await watching.value
     }
 
     @Test

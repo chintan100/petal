@@ -15,20 +15,8 @@ struct GeneralPane: View {
                     symbol: "keyboard",
                     tint: .indigo
                 ) {
-                    VStack(alignment: .trailing, spacing: 4) {
-                        ShortcutRecorder(
-                            setting: Binding { viewModel.shortcutSettings.dictate } set: { viewModel.storeShortcut($0, for: .dictate) },
-                            for: .dictate,
-                            among: viewModel.shortcutSettings,
-                            suspend: { viewModel.suspendShortcuts() }
-                        )
-                        if let notice = viewModel.shortcutNotice {
-                            Text(notice.message)
-                                .font(.caption)
-                                .foregroundStyle(.orange)
-                        }
-                    }
-                    .task { await viewModel.watchShortcutNotice() }
+                    recorder(for: .dictate)
+                        .task { await viewModel.watchShortcutNotices() }
                 }
 
                 SettingsCardDivider()
@@ -71,12 +59,7 @@ struct GeneralPane: View {
                     symbol: "doc.on.clipboard",
                     tint: .blue
                 ) {
-                    ShortcutRecorder(
-                        setting: Binding { viewModel.shortcutSettings.pasteLast } set: { viewModel.storeShortcut($0, for: .pasteLast) },
-                        for: .pasteLast,
-                        among: viewModel.shortcutSettings,
-                        suspend: { viewModel.suspendShortcuts() }
-                    )
+                    recorder(for: .pasteLast)
                 }
 
                 SettingsCardDivider()
@@ -167,6 +150,22 @@ struct GeneralPane: View {
         }
         .animation(.smooth(duration: 0.3), value: viewModel.microphoneAuthorized)
         .animation(.smooth(duration: 0.3), value: viewModel.accessibilityAuthorized)
+    }
+
+    private func recorder(for action: ShortcutAction) -> some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            ShortcutRecorder(
+                setting: Binding { viewModel.shortcutSettings[action] } set: { viewModel.storeShortcut($0, for: action) },
+                for: action,
+                among: viewModel.shortcutSettings,
+                suspend: { viewModel.suspendShortcuts() }
+            )
+            if let notice = viewModel.shortcutNotices[action] {
+                Text(notice.message)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+        }
     }
 
     private func permissionRow(
