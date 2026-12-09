@@ -14,17 +14,23 @@ public extension KeyCode {
     ].map(UInt16.init))
 }
 
+public enum ShortcutRefusal: Hashable, Sendable {
+    case needsModifier
+}
+
 public extension ShortcutAction {
-    func accepts(_ trigger: ShortcutTrigger) -> Bool {
+    func refusal(of trigger: ShortcutTrigger) -> ShortcutRefusal? {
         switch self {
         case .dictate:
-            guard case let .chord(chord) = trigger, let key = chord.key, !key.mayStandAlone else { return true }
-            return chord.modifiers.hasModifierOtherThanShift
+            guard case let .chord(chord) = trigger, let key = chord.key, !key.mayStandAlone,
+                  !chord.modifiers.hasModifierOtherThanShift
+            else { return nil }
+            return .needsModifier
         }
     }
 
     func acceptedTrigger(in setting: ShortcutSetting) -> ShortcutTrigger? {
-        setting.trigger.flatMap { accepts($0) ? $0 : nil }
+        setting.trigger.flatMap { refusal(of: $0) == nil ? $0 : nil }
     }
 }
 

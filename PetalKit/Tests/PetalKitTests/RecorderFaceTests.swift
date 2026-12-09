@@ -38,11 +38,11 @@ struct RecorderFaceTests {
         recording.handle(keyboard.press(KeyCode(rawValue: UInt16(kVK_ANSI_A))!, at: 1), keysDown: keyboard.keysDown)
         recording.handle(keyboard.release(KeyCode(rawValue: UInt16(kVK_ANSI_A))!, at: 1.1), keysDown: keyboard.keysDown)
         recording.advance(to: 2, keysDown: keyboard.keysDown)
-        expect(nil, .listening(recording), shows: .prompt, trailing: .cancel, hint: .needsModifier)
+        expect(nil, .listening(recording), shows: .prompt, trailing: .cancel, hint: .trigger(.needsModifier))
     }
 
     @Test(arguments: [
-        (ShortcutRecording.Refusal.needsModifier, "Add ⌃, ⌥, ⌘ or fn to this key."),
+        (ShortcutRecording.Refusal.trigger(.needsModifier), "Add ⌃, ⌥, ⌘ or fn to this key."),
         (.bothSides, "Use one side of that modifier."),
         (.keyTaken, "macOS or another app uses that key."),
     ])

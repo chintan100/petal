@@ -86,7 +86,7 @@ struct RecordingStep: Sendable {
 
 extension ShortcutRecording.Status {
     static let waiting = listening(preview: nil, refusal: nil)
-    static let hint = refused(.needsModifier)
+    static let hint = refused(.trigger(.needsModifier))
 
     static func refused(_ refusal: ShortcutRecording.Refusal) -> Self {
         .listening(preview: nil, refusal: refusal)

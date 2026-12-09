@@ -11,7 +11,7 @@ struct ShortcutRecording: Equatable, Sendable {
     }
 
     enum Refusal: Equatable, Sendable {
-        case needsModifier
+        case trigger(ShortcutRefusal)
         case bothSides
         case keyTaken
     }
@@ -191,11 +191,11 @@ struct ShortcutRecording: Equatable, Sendable {
     private mutating func finish(_ trigger: ShortcutTrigger) {
         if !trigger.hasKey, takenKeys.isAnyDown {
             refuse(.keyTaken)
-        } else if action.accepts(trigger) {
+        } else if let refusal = action.refusal(of: trigger) {
+            refuse(.trigger(refusal))
+        } else {
             attempt = .none
             outcome = .recorded(trigger)
-        } else {
-            refuse(.needsModifier)
         }
     }
 

@@ -36,7 +36,7 @@ struct ShortcutActionTests {
         .doubleTap(.modifier(.shift, .right)),
     ])
     func `dictation accepts a chord with a modifier, a lone modifier, a key that may stand alone and every double-tap`(trigger: ShortcutTrigger) {
-        #expect(ShortcutAction.dictate.accepts(trigger))
+        #expect(ShortcutAction.dictate.refusal(of: trigger) == nil)
         #expect(ShortcutAction.dictate.acceptedTrigger(in: .on(trigger)) == trigger)
     }
 
@@ -55,8 +55,8 @@ struct ShortcutActionTests {
         chord(ModifierSet(shift: .right), kVK_Space),
         chord(ModifierSet(shift: .either), kVK_LeftArrow),
     ])
-    func `dictation refuses one press of a typing or editing key, alone or with Shift`(trigger: ShortcutTrigger) {
-        #expect(!ShortcutAction.dictate.accepts(trigger))
+    func `dictation refuses one press of a typing or editing key, alone or with Shift, because it needs a modifier`(trigger: ShortcutTrigger) {
+        #expect(ShortcutAction.dictate.refusal(of: trigger) == .needsModifier)
         #expect(ShortcutAction.dictate.acceptedTrigger(in: .on(trigger)) == nil)
     }
 
@@ -68,7 +68,7 @@ struct ShortcutActionTests {
     @Test
     func `of every key code, only the function keys, the keypad keys and six navigation keys can be pressed alone`() {
         let alone = (UInt16.min...UInt16.max).compactMap(KeyCode.init(rawValue:)).filter {
-            ShortcutAction.dictate.accepts(.chord(KeyChord(modifiers: ModifierSet(), key: $0)))
+            ShortcutAction.dictate.refusal(of: .chord(KeyChord(modifiers: ModifierSet(), key: $0))) == nil
         }
 
         #expect(Set(alone.map { Int($0.rawValue) }) == keysThatStandAlone)
