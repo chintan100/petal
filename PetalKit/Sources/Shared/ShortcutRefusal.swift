@@ -32,10 +32,15 @@ extension ShortcutAction {
         case .pasteLast:
             return trigger.refusalForAnIrreversibleAction
         case .cancel:
+            if trigger == .escape { return nil }
             if trigger.onePress.isUsedDuringRecording { return .usedDuringRecording }
             return trigger.refusalForAnIrreversibleAction
         }
     }
+}
+
+public extension ShortcutTrigger {
+    static let escape = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(), key: .escape))
 }
 
 private extension ShortcutTrigger {

@@ -395,6 +395,12 @@ extension AppModel {
 
     private func shouldConsumeKeyPress(_ keyPress: KeyPress) -> Bool {
         guard sessionState == .recording, recordingTransition != .ending else { return false }
+        // The cancel shortcut's hot key stays served beside this: it still fires under Secure Input, where this monitor sees no
+        // keys, and this monitor still sees an Escape pressed beside held modifiers, which the hot key does not match.
+        if keyPress == .escape, servedShortcuts[.cancel] == .escape {
+            recordingEndHandler(.cancel)()
+            return true
+        }
         if cancelConfirmationTimerTask != nil {
             guard keyPress == .character("y") else { return false }
             recordingEndHandler(.cancel)()

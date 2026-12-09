@@ -76,14 +76,15 @@ struct ShortcutActionTests {
         #expect(ShortcutAction.cancel.refusal(of: trigger) == .needsModifier)
     }
 
-    @Test(arguments: [
-        chord(ModifierSet(), kVK_Escape),
-        chord(ModifierSet(shift: .either), kVK_Escape),
-        .doubleTap(.key(key(kVK_Escape))),
-    ])
-    func `cancel refuses Escape alone, with Shift or twice, because Petal uses it during a recording, and paste wants a modifier`(
-        trigger: ShortcutTrigger
-    ) {
+    @Test
+    func `cancel takes Escape alone, pressed once, and dictation and paste need a modifier with it`() {
+        #expect(ShortcutAction.cancel.refusal(of: .escape) == nil)
+        #expect(ShortcutAction.dictate.refusal(of: .escape) == .needsModifier)
+        #expect(ShortcutAction.pasteLast.refusal(of: .escape) == .needsModifier)
+    }
+
+    @Test(arguments: [chord(ModifierSet(shift: .either), kVK_Escape), .doubleTap(.key(key(kVK_Escape)))])
+    func `cancel refuses Escape with Shift or twice, because Petal uses it during a recording, and paste wants a modifier`(trigger: ShortcutTrigger) {
         #expect(ShortcutAction.cancel.refusal(of: trigger) == .usedDuringRecording)
         #expect(ShortcutAction.pasteLast.refusal(of: trigger) == .needsModifier)
     }
@@ -119,12 +120,12 @@ struct ShortcutActionTests {
     }
 
     @Test(arguments: ShortcutAction.allCases)
-    func `of every key code, only the function keys, the keypad keys and six navigation keys can be pressed alone`(action: ShortcutAction) {
+    func `of every key code, only the function keys, the keypad keys, six navigation keys and Escape for cancel can be pressed alone`(action: ShortcutAction) {
         let alone = (UInt16.min...UInt16.max).compactMap(KeyCode.init(rawValue:)).filter {
             action.refusal(of: .chord(KeyChord(modifiers: ModifierSet(), key: $0))) == nil
         }
 
-        #expect(Set(alone.map { Int($0.rawValue) }) == keysThatStandAlone)
+        #expect(Set(alone.map { Int($0.rawValue) }) == keysThatStandAlone.union(action == .cancel ? [kVK_Escape] : []))
     }
 
     @Test

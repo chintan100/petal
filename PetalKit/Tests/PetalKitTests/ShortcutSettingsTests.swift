@@ -45,6 +45,10 @@ struct ShortcutSettingsTests {
         (ShortcutSettings(pasteLast: .on(commandShiftV)), rightCommandAlone, .dictate),
         (ShortcutSettings(dictate: .on(fnAlone)), f13, .pasteLast),
         (ShortcutSettings(pasteLast: .on(f13)), fnAlone, .dictate),
+        (ShortcutSettings(cancel: .on(.escape)), optionSpace, .dictate),
+        (ShortcutSettings(dictate: .on(optionSpace), pasteLast: .on(commandShiftV)), .escape, .cancel),
+        (ShortcutSettings(cancel: .on(commandPeriod)), optionEscape, .dictate),
+        (ShortcutSettings(dictate: .on(optionEscape)), commandPeriod, .cancel),
     ])
     func `an action takes a trigger that the rule lets beside the other one, or its own stored one`(
         settings: ShortcutSettings,
@@ -61,6 +65,7 @@ struct ShortcutSettingsTests {
         (ShortcutSettings(pasteLast: .on(.doubleTap(.key(space)))), .doubleTap(.key(space)), .dictate, .pasteLast),
         (ShortcutSettings(dictate: .on(leftOptionSpace), cancel: .on(optionSpace)), rightOptionSpace, .pasteLast, .cancel),
         (ShortcutSettings(cancel: .on(controlX)), controlX, .dictate, .cancel),
+        (ShortcutSettings(dictate: .on(optionEscape), cancel: .on(.escape)), controlEscape, .pasteLast, .cancel),
     ])
     func `a stored trigger that is not served, because it gives way or its action refuses it, blocks no other action`(
         settings: ShortcutSettings,
@@ -115,6 +120,30 @@ struct ShortcutSettingsTests {
         #expect(settings.served(whileRecording: true)[.cancel] == nil)
         #expect(settings.served(whileRecording: true)[winner] == settings[winner].trigger)
         #expect(settings.service(of: .cancel) == .yields(settings.cancel.trigger!, to: winner))
+    }
+
+    @Test(arguments: [
+        (ShortcutAction.dictate, optionEscape),
+        (.dictate, fnEscape),
+        (.dictate, commandShiftEscape),
+        (.dictate, escapeTwice),
+        (.pasteLast, optionEscape),
+        (.pasteLast, controlEscape),
+    ])
+    func `the key monitor cancels on every Escape while cancel is on Escape, so cancel there and a trigger with Escape for another action refuse each other, and of the two stored, cancel gives way`(
+        other: ShortcutAction,
+        trigger: ShortcutTrigger
+    ) {
+        var besideOther = ShortcutSettings()
+        besideOther[other] = .on(trigger)
+        var both = besideOther
+        both.cancel = .on(.escape)
+
+        #expect(ShortcutSettings(cancel: .on(.escape)).refusal(of: trigger, for: other) == .alsoFires(.cancel))
+        #expect(besideOther.refusal(of: .escape, for: .cancel) == .alsoFires(other))
+        #expect(both.service(of: other) == .served(trigger))
+        #expect(both.service(of: .cancel) == .yields(.escape, to: other))
+        #expect(both.served(whileRecording: true) == [other: trigger])
     }
 
     @Test
@@ -176,5 +205,8 @@ private let f13 = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(), key: 
 private let commandPeriod = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(command: .either), key: KeyCode(rawValue: UInt16(kVK_ANSI_Period))!))
 private let escapeTwice = ShortcutTrigger.doubleTap(.key(.escape))
 private let optionEscape = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(option: .either), key: .escape))
+private let controlEscape = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(control: .either), key: .escape))
+private let fnEscape = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(function: true), key: .escape))
+private let commandShiftEscape = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(shift: .either, command: .either), key: .escape))
 private let controlX = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(control: .either), key: KeyCode(rawValue: UInt16(kVK_ANSI_X))!))
 private let commandShiftV = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(shift: .either, command: .either), key: KeyCode(rawValue: UInt16(kVK_ANSI_V))!))

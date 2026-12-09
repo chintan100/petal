@@ -373,13 +373,13 @@ private extension ShortcutEvent {
     }
 }
 
-private struct HotKeyCombo: Hashable {
+struct HotKeyCombo: Hashable {
     var keyCode: Int
     var modifiers: Int
 }
 
 @MainActor
-private final class FakeSystem {
+final class FakeSystem {
     enum Call: Equatable {
         case tap([ShortcutAction: ShortcutTrigger], Bool)
         case register(HotKeyCombo)

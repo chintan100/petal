@@ -559,6 +559,8 @@ private let spaceAlone = ShortcutSetting.on(.chord(KeyChord(modifiers: ModifierS
 private let optionSpace = ShortcutSetting.on(.chord(KeyChord(modifiers: ModifierSet(option: .either), key: KeyCode(rawValue: UInt16(kVK_Space))!)))
 private let rightOptionSpace = ShortcutSetting.on(.chord(KeyChord(modifiers: ModifierSet(option: .right), key: KeyCode(rawValue: UInt16(kVK_Space))!)))
 private let commandShiftV = ShortcutSetting.on(.chord(KeyChord(modifiers: ModifierSet(shift: .either, command: .either), key: KeyCode(rawValue: UInt16(kVK_ANSI_V))!)))
+private let optionEscape = ShortcutSetting.on(.chord(KeyChord(modifiers: ModifierSet(option: .either), key: .escape)))
+private let controlEscape = ShortcutSetting.on(.chord(KeyChord(modifiers: ModifierSet(control: .either), key: .escape)))
 private let fnAlone = ShortcutTrigger.chord(SingleKey.function.chord)
 private let f5 = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(), key: KeyCode(rawValue: UInt16(kVK_F5))!))
 private let f13 = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(), key: KeyCode(rawValue: UInt16(kVK_F13))!))
@@ -612,6 +614,14 @@ private let conflicts: [RecordingScenario] = [
         .at(0, .press(.leftCommand), .showing(ModifierSet(command: .either))),
         .at(0.1, .press(.leftShift), .showing(ModifierSet(shift: .either, command: .either))),
         .at(0.2, .keyDown(kVK_ANSI_V), .refused(.trigger(.alsoFires(.pasteLast)))),
+    ]),
+    RecordingScenario("dictation refuses Option-Escape beside Escape for cancel", beside: ShortcutSettings(cancel: .on(.escape)), [
+        .at(0, .press(.leftOption), .showing(ModifierSet(option: .either))),
+        .at(0.1, .keyDown(kVK_Escape), .refused(.trigger(.alsoFires(.cancel)))),
+    ]),
+    RecordingScenario("paste refuses Control-Escape beside Escape for cancel", for: .pasteLast, beside: ShortcutSettings(cancel: .on(.escape)), [
+        .at(0, .press(.rightControl), .showing(ModifierSet(control: .right))),
+        .at(0.1, .keyDown(kVK_Escape), .refused(.trigger(.alsoFires(.cancel)))),
     ]),
 ]
 

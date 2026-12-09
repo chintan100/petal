@@ -11,7 +11,7 @@ import LogClient
 import PasteClient
 import PermissionsClient
 import Shared
-import ShortcutClient
+@testable import ShortcutClient
 import SoundClient
 import Synchronization
 import SystemContextClient
@@ -980,7 +980,6 @@ struct AppFeatureRecordingTests {
 
     @Test(arguments: [
         ([KeyPress](), KeyPress.escape, [
-            chord(ModifierSet(), kVK_Escape),
             chord(ModifierSet(option: .either), kVK_Escape),
             chord(ModifierSet(shift: .either, command: .either), kVK_Escape),
             chord(ModifierSet(function: true), kVK_Escape),
@@ -1126,6 +1125,192 @@ struct AppFeatureRecordingTests {
 
         #expect(settings.shortcutSettings.cancel == .on(optionSpace))
         expectNoDifference(log.entries, [[.dictate: fnAlone], [.dictate: .doubleTap(.function)]])
+    }
+
+    @Test(arguments: [ShortcutActivation.hold, .toggle])
+    func `with dictation on Option-Space held or latched, Escape cancels through a cancel shortcut on Escape, once, and nothing is pasted`(
+        activation: ShortcutActivation
+    ) async throws {
+        let log = RecordingLog()
+        let rig = try makeModelOnLiveEngine(log: log)
+        rig.model.$shortcutActivation.withLock { $0 = activation }
+        rig.model.$pushToTalkShortcut.withLock { $0 = .on(optionSpace) }
+        rig.model.$cancelRecordingShortcut.withLock { $0 = .on(.escape) }
+        rig.model.serveShortcuts()
+
+        #expect(await rig.pressFiresHotKey(optionSpaceKeys))
+        if activation == .toggle { #expect(await rig.releaseFiresHotKey(optionSpaceKeys)) }
+        #expect(rig.model.sessionState == .recording)
+        #expect(rig.system.registered == [optionSpaceKeys, escapeKeys])
+
+        let optionHeld = activation == .hold
+        try #require(await rig.pressFiresHotKey(HotKeyCombo(keyCode: kVK_Escape, modifiers: optionHeld ? optionKey : 0)) == !optionHeld)
+        try #require(rig.keyPressed(.escape) == optionHeld)
+        await waitUntil { log.entries.count > 1 }
+        try #require(log.entries.starts(with: ["start", "cancel"]))
+        if optionHeld { #expect(await rig.releaseFiresHotKey(optionSpaceKeys)) }
+        await waitUntil { rig.model.isIdle }
+
+        expectNoDifference(log.entries, Self.discarded)
+        #expect(rig.system.registered == [optionSpaceKeys])
+    }
+
+    @Test
+    func `with dictation on Option-Space held and no cancel shortcut, Escape asks, and Y discards the recording once`() async throws {
+        let log = RecordingLog()
+        let rig = try makeModelOnLiveEngine(log: log)
+        rig.model.$shortcutActivation.withLock { $0 = .hold }
+        rig.model.$pushToTalkShortcut.withLock { $0 = .on(optionSpace) }
+        rig.model.serveShortcuts()
+
+        #expect(await rig.pressFiresHotKey(optionSpaceKeys))
+        #expect(rig.system.registered == [optionSpaceKeys])
+        #expect(!(await rig.pressFiresHotKey(HotKeyCombo(keyCode: kVK_Escape, modifiers: optionKey))))
+        try #require(rig.keyPressed(.escape))
+        await waitUntil { log.entries.contains("prompt") }
+        try #require(rig.keyPressed(.character("y")))
+        await waitUntil { rig.model.isIdle }
+        #expect(await rig.releaseFiresHotKey(optionSpaceKeys))
+
+        expectNoDifference(log.entries, ["start", "prompt", "cancel", "unduck", "hide"])
+    }
+
+    @Test(arguments: EscapeArrival.allCases)
+    func `when the hot key and the key monitor both see one Escape, the recording is discarded once, whichever arrives while the other discards`(
+        arrival: EscapeArrival
+    ) async throws {
+        let log = RecordingLog()
+        let discarding = AsyncGate()
+        let rig = try makeModelOnLiveEngine(log: log) {
+            $0.audioClient.cancelRecording = {
+                let isFirst = !log.entries.contains("cancel")
+                log.append("cancel")
+                if isFirst { await discarding.wait() }
+            }
+        }
+        rig.model.$shortcutActivation.withLock { $0 = .toggle }
+        rig.model.$pushToTalkShortcut.withLock { $0 = .on(optionSpace) }
+        rig.model.$cancelRecordingShortcut.withLock { $0 = .on(.escape) }
+        rig.model.serveShortcuts()
+        #expect(await rig.pressFiresHotKey(optionSpaceKeys))
+        #expect(await rig.releaseFiresHotKey(optionSpaceKeys))
+
+        var hotKeyFirst: Task<Bool, Never>?
+        switch arrival {
+        case .keyMonitorFirst:
+            try #require(rig.keyPressed(.escape))
+            await waitUntil { log.entries.count > 1 }
+            try #require(log.entries == ["start", "cancel"])
+            #expect(await rig.pressFiresHotKey(escapeKeys))
+        case .hotKeyFirst:
+            let handled = Mutex(false)
+            hotKeyFirst = Task {
+                defer { handled.withLock { $0 = true } }
+                return await rig.pressFiresHotKey(escapeKeys)
+            }
+            await waitUntil { log.entries.count > 1 || handled.withLock { $0 } }
+            try #require(log.entries == ["start", "cancel"])
+            #expect(!rig.keyPressed(.escape))
+        }
+        expectNoDifference(log.entries, ["start", "cancel"])
+
+        await discarding.open()
+        if let hotKeyFirst { #expect(await hotKeyFirst.value) }
+        await waitUntil { rig.model.isIdle }
+        expectNoDifference(log.entries, Self.discarded)
+    }
+
+    @Test(arguments: EscapeAsks.allCases)
+    func `Escape asks and Y cancels without a served cancel shortcut on Escape: none, another key, one refused or yielding, or one a recorder pauses`(
+        setup: EscapeAsks
+    ) async throws {
+        let log = RecordingLog()
+        let keys = Mutex<KeyPressHandler?>(nil)
+        let model = makeModelLoggingEveryEndStep(log: log) {
+            $0.keyboardClient.start = { handler in keys.withLock { $0 = handler } }
+            $0.floatingCapsuleClient.showCancelConfirmation = { log.append("prompt") }
+        }
+        switch setup {
+        case .noCancelShortcut: break
+        case .cancelOnAnotherKey: model.$cancelRecordingShortcut.withLock { $0 = .on(commandPeriod) }
+        case .cancelRefusedByHand: model.$cancelRecordingShortcut.withLock { $0 = .on(optionEscape) }
+        case .cancelYieldsToDictation:
+            model.$pushToTalkShortcut.withLock { $0 = .on(.doubleTap(.key(.escape))) }
+            model.$cancelRecordingShortcut.withLock { $0 = .on(.escape) }
+        case .cancelPausedByRecorder: model.$cancelRecordingShortcut.withLock { $0 = .on(.escape) }
+        }
+        model.registerKeyboardMonitor()
+        let keyPressed = try #require(keys.withLock { $0 })
+        await model.pushToTalkKeyDown(at: pressTime)
+        await model.pushToTalkKeyUp(at: pressTime.addingTimeInterval(0.1))
+        let pause = setup == .cancelPausedByRecorder ? model.suspendShortcuts() : nil
+
+        try #require(keyPressed(.escape))
+        await waitUntil { log.entries.count > 1 }
+        try #require(log.entries == ["start", "prompt"])
+        #expect(keyPressed(.character("y")))
+        await waitUntil { model.isIdle }
+        pause?.end()
+
+        expectNoDifference(log.entries, ["start", "prompt", "cancel", "unduck", "hide"])
+    }
+
+    @Test(arguments: [ShortcutActivation.toggle, .hold])
+    func `with dictation on Option-Escape and cancel on Escape stored by hand, cancel gives way, and Escape during the dictation asks as with no cancel shortcut`(
+        activation: ShortcutActivation
+    ) async throws {
+        func dictate(beside cancel: ShortcutSetting) async throws -> (log: [String], state: AppModel.SessionState) {
+            let log = RecordingLog()
+            let rig = try makeModelOnLiveEngine(log: log)
+            rig.model.$shortcutActivation.withLock { $0 = activation }
+            rig.model.$pushToTalkShortcut.withLock { $0 = .on(optionEscape) }
+            rig.model.$cancelRecordingShortcut.withLock { $0 = cancel }
+            rig.model.serveShortcuts()
+
+            try #require(await rig.pressEscape(holding: optionKey) == .hotKey)
+            if activation == .toggle {
+                #expect(await rig.releaseFiresHotKey(optionEscapeKeys))
+                try #require(await rig.pressEscape(holding: optionKey) == .keyMonitor)
+            } else {
+                try #require(rig.keyPressed(.escape))
+            }
+            #expect(rig.system.registered == [optionEscapeKeys])
+            await waitUntil { log.entries.count > 1 }
+            if activation == .hold { #expect(await rig.releaseFiresHotKey(optionEscapeKeys)) }
+            return (log.entries, rig.model.sessionState)
+        }
+
+        let withCancel = try await dictate(beside: .on(.escape))
+        let withoutCancel = try await dictate(beside: .off)
+
+        expectNoDifference(withCancel.log, withoutCancel.log)
+        expectNoDifference(withCancel.log, ["start", "prompt"])
+        #expect(withCancel.state == .recording)
+    }
+
+    @Test(arguments: [0, shiftKey])
+    func `while the prompt shows and the cancel shortcut on Escape is served again, Escape discards the recording, with or without a modifier held`(
+        modifiers: Int
+    ) async throws {
+        let log = RecordingLog()
+        let rig = try makeModelOnLiveEngine(log: log)
+        rig.model.$shortcutActivation.withLock { $0 = .toggle }
+        rig.model.$pushToTalkShortcut.withLock { $0 = .on(optionSpace) }
+        rig.model.$cancelRecordingShortcut.withLock { $0 = .on(.escape) }
+        rig.model.serveShortcuts()
+        #expect(await rig.pressFiresHotKey(optionSpaceKeys))
+        #expect(await rig.releaseFiresHotKey(optionSpaceKeys))
+        let recorder = rig.model.suspendShortcuts()
+        try #require(rig.keyPressed(.escape))
+        await waitUntil { log.entries.count > 1 }
+        recorder.end()
+        try #require(log.entries == ["start", "prompt"])
+        try #require(rig.system.registered == [optionSpaceKeys, escapeKeys])
+
+        try #require(await rig.pressEscape(holding: modifiers) != .frontApp)
+        await waitUntil { rig.model.isIdle }
+
+        expectNoDifference(log.entries, ["start", "prompt", "cancel", "unduck", "hide"])
     }
 
     @Test
@@ -1356,11 +1541,34 @@ struct AppFeatureRecordingTests {
         case held, latched, armedToStop, escapePromptShowing, startedByDeepLink
     }
 
+    enum EscapeArrival: CaseIterable {
+        case keyMonitorFirst, hotKeyFirst
+    }
+
+    enum EscapeAsks: CaseIterable {
+        case noCancelShortcut, cancelOnAnotherKey, cancelRefusedByHand, cancelYieldsToDictation, cancelPausedByRecorder
+    }
+
     enum RecordingRun: CaseIterable {
         case releaseTranscribes, cancelPress, abandonedPress, escapeConfirmed, deepLinkStartsAndStops, transcriptionFails
     }
 
     private static let discarded = ["start", "cancel", "unduck", "hide"]
+
+    private func makeModelOnLiveEngine(log: RecordingLog, _ configure: (inout DependencyValues) -> Void = { _ in }) throws -> ModelOnLiveEngine {
+        let system = FakeSystem()
+        let engine = LiveShortcutEngine(registerHotKey: system.register, makeEventTap: system.makeEventTap)
+        let events = engine.events()
+        let keys = Mutex<KeyPressHandler?>(nil)
+        let model = makeModelLoggingEveryEndStep(log: log) {
+            $0.keyboardClient.start = { handler in keys.withLock { $0 = handler } }
+            $0.shortcutClient.serve = { engine.serve($0, accessibilityGranted: $1) }
+            $0.floatingCapsuleClient.showCancelConfirmation = { log.append("prompt") }
+            configure(&$0)
+        }
+        model.registerKeyboardMonitor()
+        return ModelOnLiveEngine(model: model, system: system, events: events, keyPressed: try #require(keys.withLock { $0 }))
+    }
 
     private func makeModelLoggingEveryEndStep(log: RecordingLog, _ configure: (inout DependencyValues) -> Void = { _ in }) -> AppModel {
         makeRecordingModel(log: log) {
@@ -1424,6 +1632,10 @@ private let fnAlone = ShortcutTrigger.chord(SingleKey.function.chord)
 private let space = KeyCode(rawValue: UInt16(kVK_Space))!
 private let optionSpace = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(option: .either), key: space))
 private let aAlone = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(), key: KeyCode(rawValue: UInt16(kVK_ANSI_A))!))
+private let optionEscape = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(option: .either), key: .escape))
+private let optionSpaceKeys = HotKeyCombo(keyCode: kVK_Space, modifiers: optionKey)
+private let escapeKeys = HotKeyCombo(keyCode: kVK_Escape, modifiers: 0)
+private let optionEscapeKeys = HotKeyCombo(keyCode: kVK_Escape, modifiers: optionKey)
 private let commandPeriod = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(command: .either), key: KeyCode(rawValue: UInt16(kVK_ANSI_Period))!))
 private let commandShiftV = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(shift: .either, command: .either), key: KeyCode(rawValue: UInt16(kVK_ANSI_V))!))
 private func chord(_ modifiers: ModifierSet, _ keyCode: Int) -> ShortcutTrigger {
@@ -1439,6 +1651,51 @@ private let storageKey: [ShortcutAction: String] = [
 enum ShortcutScreen: CaseIterable {
     case settings
     case onboarding
+}
+
+@MainActor
+private final class ModelOnLiveEngine {
+    enum EscapeRoute {
+        case keyMonitor, hotKey, frontApp
+    }
+
+    let model: AppModel
+    let system: FakeSystem
+    let keyPressed: KeyPressHandler
+    private var events: AsyncStream<ShortcutEvent>.Iterator
+
+    init(model: AppModel, system: FakeSystem, events: AsyncStream<ShortcutEvent>, keyPressed: @escaping KeyPressHandler) {
+        self.model = model
+        self.system = system
+        self.events = events.makeAsyncIterator()
+        self.keyPressed = keyPressed
+    }
+
+    func pressFiresHotKey(_ keys: HotKeyCombo) async -> Bool {
+        guard system.registered.contains(keys) else { return false }
+        system.keyDown(keys)
+        await handNextEvent()
+        return true
+    }
+
+    func releaseFiresHotKey(_ keys: HotKeyCombo) async -> Bool {
+        guard system.registered.contains(keys) else { return false }
+        system.keyUp(keys)
+        await handNextEvent()
+        return true
+    }
+
+    func pressEscape(holding modifiers: Int) async -> EscapeRoute {
+        if keyPressed(.escape) { return .keyMonitor }
+        return await pressFiresHotKey(HotKeyCombo(keyCode: kVK_Escape, modifiers: modifiers)) ? .hotKey : .frontApp
+    }
+
+    private func handNextEvent() async {
+        var iterator = events
+        let event = await iterator.next(isolation: #isolation)
+        events = iterator
+        if let event { await model.handleShortcutEvent(event) }
+    }
 }
 
 private struct Served: Equatable, Sendable {

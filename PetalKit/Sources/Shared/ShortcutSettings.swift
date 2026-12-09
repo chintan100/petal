@@ -50,10 +50,16 @@ public struct ShortcutSettings: Hashable, Sendable {
     private func onePress(of trigger: ShortcutTrigger, for action: ShortcutAction, alsoFires other: ShortcutAction) -> Bool {
         guard case let .served(served) = service(of: other) else { return false }
         return served.conflicts(with: trigger)
+            || action.firesOnEveryEscape(servedOn: trigger) && served.onePress.key == .escape
+            || other.firesOnEveryEscape(servedOn: served) && trigger.onePress.key == .escape
     }
 }
 
 private extension ShortcutAction {
+    func firesOnEveryEscape(servedOn trigger: ShortcutTrigger) -> Bool {
+        self == .cancel && trigger == .escape
+    }
+
     var needsRecording: Bool {
         switch self {
         case .dictate, .pasteLast: false
