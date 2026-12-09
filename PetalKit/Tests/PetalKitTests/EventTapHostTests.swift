@@ -58,6 +58,21 @@ struct EventTapHostTests {
         ])
     }
 
+    @Test(arguments: HeldPress.allCases)
+    func `a held press keeps its press while another action is served and dropped again, though each serve makes a new tap, and its release arrives`(held: HeldPress) {
+        rig.serve([.dictate: held.trigger])
+        held.press(on: rig)
+        rig.wait(for: "the press") { $0.events == [.pressed(.dictate, at: 1000)] }
+
+        rig.serve([.dictate: held.trigger, .pasteLast: held.triggerThatReplacesTheTap])
+        rig.serve([.dictate: held.trigger])
+        #expect(rig.taps.map(\.isRemoved) == [true, true, false])
+        #expect(rig.events == [.pressed(.dictate, at: 1000)])
+        held.release(on: rig)
+
+        #expect(rig.events == [.pressed(.dictate, at: 1000), .released(.dictate, at: 1000)])
+    }
+
     @Test
     func `removing the chord of one action leaves a tap that only listens for the other`() {
         rig.serve([.dictate: .rightCommand, .pasteLast: .rightOptionSpace])
@@ -447,6 +462,50 @@ struct EventTapHostTests {
         rig.press(.function)
         rig.wait(for: "the press after the tap is enabled again") { !$0.events.isEmpty }
         #expect(rig.events == [.pressed(.dictate, at: rig.now)])
+    }
+}
+
+extension EventTapHostTests {
+    enum HeldPress: CaseIterable {
+        case fn, rightCommand, commandTwice, rightOptionSpace
+
+        var trigger: ShortcutTrigger {
+            switch self {
+            case .fn: .fn
+            case .rightCommand: .rightCommand
+            case .commandTwice: .commandTwice
+            case .rightOptionSpace: .rightOptionSpace
+            }
+        }
+
+        var triggerThatReplacesTheTap: ShortcutTrigger {
+            self == .rightOptionSpace ? .rightCommand : .rightOptionSpace
+        }
+
+        func press(on rig: EventTapRig) {
+            switch self {
+            case .fn: rig.press(.function)
+            case .rightCommand: rig.press(.rightCommand)
+            case .commandTwice:
+                rig.press(.leftCommand)
+                rig.release(.leftCommand)
+                rig.press(.leftCommand)
+            case .rightOptionSpace:
+                rig.press(.rightOption)
+                rig.keyDown(kVK_Space)
+            }
+        }
+
+        func release(on rig: EventTapRig) {
+            switch self {
+            case .fn: rig.release(.function)
+            case .rightCommand: rig.release(.rightCommand)
+            case .commandTwice: rig.release(.leftCommand)
+            case .rightOptionSpace:
+                #expect(rig.keyUp(kVK_Space) == .drop)
+                rig.release(.rightOption)
+            }
+        }
     }
 }
 

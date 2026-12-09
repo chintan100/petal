@@ -302,6 +302,20 @@ struct LiveShortcutEngineTests {
         #expect(events.map(ActionEdge.init) == [ActionEdge(.pasteLast, .pressed)])
     }
 
+    @Test(arguments: [ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(command: .either), key: KeyCode(rawValue: UInt16(kVK_F5))!)), .fn])
+    func `a held hot key keeps its press while another action is served and dropped again, and its release arrives`(other: ShortcutTrigger) async {
+        let events = await reported {
+            engine.serve([.dictate: Self.optionSpace], accessibilityGranted: true)
+            system.keyDown(Self.optionSpaceKeys)
+            engine.serve([.dictate: Self.optionSpace, .pasteLast: other], accessibilityGranted: true)
+            engine.serve([.dictate: Self.optionSpace], accessibilityGranted: true)
+            system.keyUp(Self.optionSpaceKeys)
+        }
+
+        #expect(system.registered == [Self.optionSpaceKeys])
+        #expect(events.map(ActionEdge.init) == [ActionEdge(.dictate, .pressed), ActionEdge(.dictate, .released)])
+    }
+
     @Test
     func `each action reports its own health, from the tap or from its hot key`() {
         system.tapHealth = [.dictate: .needsPermission]
