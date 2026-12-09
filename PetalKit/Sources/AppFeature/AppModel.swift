@@ -52,6 +52,7 @@ public final class AppModel {
     @ObservationIgnored @Shared(.duckSystemAudioDuringRecording) var duckSystemAudioDuringRecording
     @ObservationIgnored @Shared(.pushToTalkShortcut) var pushToTalkShortcut: ShortcutSetting
     @ObservationIgnored @Shared(.pasteLastTranscriptionShortcut) var pasteLastTranscriptionShortcut: ShortcutSetting
+    @ObservationIgnored @Shared(.cancelRecordingShortcut) var cancelRecordingShortcut: ShortcutSetting
     @ObservationIgnored @Shared(.transcriptHistoryDays) var transcriptHistoryDays: [TranscriptHistoryDay]
     @ObservationIgnored @Shared(.modelCatalog) var modelCatalog: IdentifiedArrayOf<ModelCatalogEntry>
     @ObservationIgnored @Shared(.cleanupRoutes) var cleanupRoutes: IdentifiedArrayOf<CleanupRoute>
@@ -70,7 +71,9 @@ public final class AppModel {
         }
     }
 
-    var sessionState: SessionState = .idle
+    var sessionState: SessionState = .idle {
+        didSet { if (sessionState == .recording) != (oldValue == .recording) { serveShortcuts() } }
+    }
     var currentLevel: Double = 0
     var menuTransientMessage: String?
     var isWarmingModel = false

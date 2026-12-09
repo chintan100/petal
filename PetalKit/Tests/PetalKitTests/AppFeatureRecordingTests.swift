@@ -1009,6 +1009,125 @@ struct AppFeatureRecordingTests {
         }
     }
 
+    @Test(arguments: RecordingRun.allCases)
+    func `a cancel shortcut is served from the moment capture runs until the recording ends, however the recording starts and ends`(
+        run: RecordingRun
+    ) async throws {
+        let log = RecordingLog()
+        let served = ServeLog()
+        let keys = Mutex<KeyPressHandler?>(nil)
+        let model = makeModelLoggingEveryEndStep(log: log) {
+            served.record(&$0)
+            $0.keyboardClient.start = { handler in keys.withLock { $0 = handler } }
+            if run == .transcriptionFails {
+                $0.continuousClock = ImmediateClock()
+                $0.logClient.error = { _, _ in }
+                $0.transcriptionClient.transcribe = { _, _, _ in throw NoAudio() }
+            }
+        }
+        model.$pushToTalkShortcut.withLock { $0 = .on(fnAlone) }
+        model.$cancelRecordingShortcut.withLock { $0 = .on(commandPeriod) }
+        model.registerKeyboardMonitor()
+        let keyPressed = try #require(keys.withLock { $0 })
+        await model.refreshPermissionStatusAsync()
+
+        if run == .deepLinkStartsAndStops {
+            await model.handleDeepLink(.start)
+        } else {
+            await model.pushToTalkKeyDown(at: pressTime)
+        }
+        expectNoDifference(served.entries.last, [.dictate: fnAlone, .cancel: commandPeriod])
+        switch run {
+        case .releaseTranscribes, .transcriptionFails:
+            await model.pushToTalkKeyUp(at: pressTime.addingTimeInterval(3))
+        case .cancelPress:
+            await model.handleShortcutEvent(.pressed(.cancel, at: pressTime.addingTimeInterval(3)))
+        case .abandonedPress:
+            await model.pushToTalkAbandoned()
+        case .escapeConfirmed:
+            await model.pushToTalkKeyUp(at: pressTime.addingTimeInterval(0.1))
+            #expect(keyPressed(.escape))
+            #expect(keyPressed(.character("y")))
+            await waitUntil { model.sessionState != .recording }
+        case .deepLinkStartsAndStops:
+            await model.handleDeepLink(.stop)
+        }
+
+        #expect(model.sessionState != .recording)
+        expectNoDifference(served.entries, [[.dictate: fnAlone], [.dictate: fnAlone, .cancel: commandPeriod], [.dictate: fnAlone]])
+    }
+
+    @Test
+    func `a recording whose capture fails to start never serves the cancel shortcut`() async {
+        let served = ServeLog()
+        let model = makeRecordingModel(log: RecordingLog()) {
+            served.record(&$0)
+            $0.audioClient.startRecording = { _ in throw NoAudio() }
+        }
+        model.$pushToTalkShortcut.withLock { $0 = .on(fnAlone) }
+        model.$cancelRecordingShortcut.withLock { $0 = .on(commandPeriod) }
+        await model.refreshPermissionStatusAsync()
+
+        await model.pushToTalkKeyDown(at: pressTime)
+
+        #expect(model.sessionState == .idle)
+        expectNoDifference(served.entries, [[.dictate: fnAlone]])
+    }
+
+    @Test
+    func `while a recording runs, a permission poll serves the cancel shortcut again, and a recorder pauses it with the rest`() async {
+        let served = ServeLog()
+        let model = makeModelLoggingEveryEndStep(log: RecordingLog()) { served.record(&$0) }
+        model.$pushToTalkShortcut.withLock { $0 = .on(fnAlone) }
+        model.$cancelRecordingShortcut.withLock { $0 = .on(commandPeriod) }
+        await model.refreshPermissionStatusAsync()
+
+        await model.pushToTalkKeyDown(at: pressTime)
+        model.serveShortcuts()
+        model.suspendShortcuts().end()
+        await model.pushToTalkKeyUp(at: pressTime.addingTimeInterval(3))
+
+        let recording: [ShortcutAction: ShortcutTrigger] = [.dictate: fnAlone, .cancel: commandPeriod]
+        expectNoDifference(served.entries, [[.dictate: fnAlone], recording, recording, [:], recording, [.dictate: fnAlone]])
+    }
+
+    @Test(arguments: [
+        ShortcutTrigger.doubleTap(.key(.escape)),
+        .chord(KeyChord(modifiers: ModifierSet(option: .either), key: .escape)),
+        .chord(KeyChord(modifiers: ModifierSet(control: .either), key: KeyCode(rawValue: UInt16(kVK_ANSI_X))!)),
+    ])
+    func `a stored cancel trigger that its action refuses, such as Escape twice written by hand, is not served during a recording`(
+        refused: ShortcutTrigger
+    ) async {
+        let served = ServeLog()
+        let model = makeModelLoggingEveryEndStep(log: RecordingLog()) { served.record(&$0) }
+        model.$pushToTalkShortcut.withLock { $0 = .on(fnAlone) }
+        model.$cancelRecordingShortcut.withLock { $0 = .on(refused) }
+
+        await model.pushToTalkKeyDown(at: pressTime)
+
+        #expect(model.sessionState == .recording)
+        expectNoDifference(Set(served.entries), [[.dictate: fnAlone]])
+    }
+
+    @Test
+    func `a cancel shortcut set in Settings is stored, Onboarding's recorder sees and keeps it, and it is not served while no recording runs`() {
+        let log = ServeLog()
+        let model = makeModel(log.record)
+        let settings = withDependencies(from: model) { SettingsViewModel(appModel: model) }
+        model.beginOnboardingFlow()
+        let onboarding = model.onboardingModel!
+        model.$pushToTalkShortcut.withLock { $0 = .on(fnAlone) }
+
+        settings.storeShortcut(.on(optionSpace), for: .cancel)
+        #expect(model.cancelRecordingShortcut == .on(optionSpace))
+        #expect(onboarding.shortcutSettings.refusal(of: optionSpace, for: .dictate) == .alsoFires(.cancel))
+        onboarding.storeShortcut(.on(.doubleTap(.function)), for: .dictate)
+
+        #expect(settings.shortcutSettings.cancel == .on(optionSpace))
+        expectNoDifference(log.entries, [[.dictate: fnAlone], [.dictate: .doubleTap(.function)]])
+    }
+
     @Test
     func `a shortcut recorded in Settings gets its line at the first tick after the engine answers for it, and no other line before`() async {
         let clock = TestClock()
@@ -1237,6 +1356,10 @@ struct AppFeatureRecordingTests {
         case held, latched, armedToStop, escapePromptShowing, startedByDeepLink
     }
 
+    enum RecordingRun: CaseIterable {
+        case releaseTranscribes, cancelPress, abandonedPress, escapeConfirmed, deepLinkStartsAndStops, transcriptionFails
+    }
+
     private static let discarded = ["start", "cancel", "unduck", "hide"]
 
     private func makeModelLoggingEveryEndStep(log: RecordingLog, _ configure: (inout DependencyValues) -> Void = { _ in }) -> AppModel {
@@ -1301,6 +1424,7 @@ private let fnAlone = ShortcutTrigger.chord(SingleKey.function.chord)
 private let space = KeyCode(rawValue: UInt16(kVK_Space))!
 private let optionSpace = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(option: .either), key: space))
 private let aAlone = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(), key: KeyCode(rawValue: UInt16(kVK_ANSI_A))!))
+private let commandPeriod = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(command: .either), key: KeyCode(rawValue: UInt16(kVK_ANSI_Period))!))
 private let commandShiftV = ShortcutTrigger.chord(KeyChord(modifiers: ModifierSet(shift: .either, command: .either), key: KeyCode(rawValue: UInt16(kVK_ANSI_V))!))
 private func chord(_ modifiers: ModifierSet, _ keyCode: Int) -> ShortcutTrigger {
     .chord(KeyChord(modifiers: modifiers, key: KeyCode(rawValue: UInt16(keyCode))!))

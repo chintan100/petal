@@ -330,7 +330,7 @@ extension AppModel {
     }
 
     var shortcutSettings: ShortcutSettings {
-        ShortcutSettings(dictate: pushToTalkShortcut, pasteLast: pasteLastTranscriptionShortcut)
+        ShortcutSettings(dictate: pushToTalkShortcut, pasteLast: pasteLastTranscriptionShortcut, cancel: cancelRecordingShortcut)
     }
 
     var servedShortcuts: [ShortcutAction: ShortcutTrigger] {
