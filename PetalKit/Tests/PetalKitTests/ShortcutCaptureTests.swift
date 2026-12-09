@@ -124,6 +124,21 @@ struct ShortcutCaptureTests {
     }
 
     @Test
+    func `the capture of the cancel shortcut keeps Escape, and stores it when the wait for a second press ends`() {
+        let keyboard = EventKeyboard()
+        capture.begin(for: .cancel, in: ShortcutSettings(), suspend: pauses.begin, store: stored.append)
+
+        #expect(capture.handle(keyboard.keyDown(kVK_Escape, at: start)) == nil)
+        #expect(capture.handle(keyboard.keyUp(kVK_Escape, at: start + 0.1)) == nil)
+        #expect(capture.isListening)
+        capture.advance(to: start + 0.6)
+
+        #expect(stored.triggers == [.escape])
+        #expect(capture.phase == .confirmed)
+        #expect(pauses.active == 0)
+    }
+
+    @Test
     func `a lone Tab ends the capture and goes on to move focus, and so do the events after it`() {
         var keyboard = EventKeyboard()
         begin()

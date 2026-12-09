@@ -120,7 +120,7 @@ struct ShortcutRecording: Equatable, Sendable {
         let chord = KeyChord(modifiers: modifiers, key: key)
         let isAlone = chord.modifiers == ModifierSet()
 
-        if isAlone, key == .escape {
+        if isAlone, key == .escape, action.refusal(of: .escape) != nil {
             outcome = .cancelled
             return
         }

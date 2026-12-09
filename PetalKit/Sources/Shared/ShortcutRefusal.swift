@@ -24,7 +24,7 @@ public enum ShortcutRefusal: Hashable, Sendable {
 }
 
 extension ShortcutAction {
-    func refusal(of trigger: ShortcutTrigger) -> ShortcutRefusal? {
+    public func refusal(of trigger: ShortcutTrigger) -> ShortcutRefusal? {
         switch self {
         case .dictate:
             if case let .chord(chord) = trigger, chord.occursInTyping { return .needsModifier }

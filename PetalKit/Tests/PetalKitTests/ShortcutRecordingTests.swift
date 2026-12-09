@@ -87,13 +87,18 @@ struct ShortcutRecordingTests {
         scenario.run()
     }
 
-    @Test(arguments: [keyedChords, modifierChords, singlePresses, doubleTaps, doubleTapsRuledOut, refusals, refusalsThatLast, endings].joined())
+    @Test(arguments: [keyedChords, modifierChords, singlePresses, doubleTaps, doubleTapsRuledOut, refusals, refusalsThatLast, endings, cancelRecorder].joined())
     func `a keyboard on which no key is ever down changes nothing`(scenario: RecordingScenario) {
         scenario.run(readsKeyState: false)
     }
 
     @Test(arguments: endings)
     func `Escape alone cancels, and Tab alone moves focus on without storing`(scenario: RecordingScenario) {
+        scenario.run()
+    }
+
+    @Test(arguments: cancelRecorder)
+    func `the cancel recorder records Escape pressed once, refuses it pressed twice, and still moves focus on with Tab`(scenario: RecordingScenario) {
         scenario.run()
     }
 
@@ -623,6 +628,18 @@ private let conflicts: [RecordingScenario] = [
         .at(0, .press(.rightControl), .showing(ModifierSet(control: .right))),
         .at(0.1, .keyDown(kVK_Escape), .refused(.trigger(.alsoFires(.cancel)))),
     ]),
+    RecordingScenario("cancel refuses Escape beside Option-Escape for dictation, and takes another", for: .cancel, beside: ShortcutSettings(dictate: optionEscape), [
+        .at(0, .keyDown(kVK_Escape), .showing(ModifierSet(), kVK_Escape)),
+        .at(0.1, .keyUp(kVK_Escape), .showing(ModifierSet(), kVK_Escape)),
+        .at(0.6, .advance, .refused(.trigger(.alsoFires(.dictate)))),
+        .at(1, .press(.leftCommand), .showing(ModifierSet(command: .either))),
+        .at(1.1, .keyDown(kVK_ANSI_Period), .recorded(ModifierSet(command: .either), kVK_ANSI_Period)),
+    ]),
+    RecordingScenario("cancel refuses Escape beside Control-Escape for paste", for: .cancel, beside: ShortcutSettings(pasteLast: controlEscape), [
+        .at(0, .keyDown(kVK_Escape), .showing(ModifierSet(), kVK_Escape)),
+        .at(0.1, .keyUp(kVK_Escape), .showing(ModifierSet(), kVK_Escape)),
+        .at(0.6, .advance, .refused(.trigger(.alsoFires(.pasteLast)))),
+    ]),
 ]
 
 private let neighbours: [RecordingScenario] = [
@@ -1109,6 +1126,34 @@ private let keyStateBehind: [RecordingScenario] = [
         .at(0.52, .poll, .showing(ModifierSet(option: .either))),
         .at(0.6, .release(.leftOption), .showing(ModifierSet(option: .left))),
         .at(1.1, .advance, .recorded(ModifierSet(option: .left))),
+    ]),
+]
+
+private let cancelRecorder: [RecordingScenario] = [
+    RecordingScenario("Escape alone is stored when the wait for a second press ends", for: .cancel, [
+        .at(0, .keyDown(kVK_Escape), .showing(ModifierSet(), kVK_Escape)),
+        .at(0.1, .keyUp(kVK_Escape), .showing(ModifierSet(), kVK_Escape)),
+        .at(0.6, .advance, .recorded(ModifierSet(), kVK_Escape)),
+    ]),
+    RecordingScenario("Escape twice is refused, and Escape once afterwards is stored", for: .cancel, [
+        .at(0, .keyDown(kVK_Escape), .showing(ModifierSet(), kVK_Escape)),
+        .at(0.1, .keyUp(kVK_Escape), .showing(ModifierSet(), kVK_Escape)),
+        .at(0.3, .keyDown(kVK_Escape), .refused(.trigger(.usedDuringRecording))),
+        .at(0.4, .keyUp(kVK_Escape), .refused(.trigger(.usedDuringRecording))),
+        .at(1, .keyDown(kVK_Escape), .showing(ModifierSet(), kVK_Escape)),
+        .at(1.1, .keyUp(kVK_Escape), .showing(ModifierSet(), kVK_Escape)),
+        .at(1.6, .advance, .recorded(ModifierSet(), kVK_Escape)),
+    ]),
+    RecordingScenario("Escape after the hint for a letter is stored", for: .cancel, [
+        .at(0, .keyDown(kVK_ANSI_A), .showing(ModifierSet(), kVK_ANSI_A)),
+        .at(0.1, .keyUp(kVK_ANSI_A), .showing(ModifierSet(), kVK_ANSI_A)),
+        .at(0.6, .advance, .hint),
+        .at(1, .keyDown(kVK_Escape), .showing(ModifierSet(), kVK_Escape)),
+        .at(1.1, .keyUp(kVK_Escape), .showing(ModifierSet(), kVK_Escape)),
+        .at(1.6, .advance, .recorded(ModifierSet(), kVK_Escape)),
+    ]),
+    RecordingScenario("Tab as the first key moves focus on", for: .cancel, [
+        .at(0, .keyDown(kVK_Tab), .tabbedAway),
     ]),
 ]
 
