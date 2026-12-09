@@ -1447,6 +1447,40 @@ struct AppFeatureRecordingTests {
     }
 
     @Test
+    func `the cancel recorder has no line while no recording runs, the engine's line while one runs, and says when its shortcut yields`() async {
+        let clock = TestClock()
+        let facts = LockIsolated(ShortcutFactsSource(health: [:]))
+        let model = makeRecordingModel(log: RecordingLog()) { fake(facts, clock: clock, in: &$0) }
+        model.$pushToTalkShortcut.withLock { $0 = .on(fnAlone) }
+        model.$cancelRecordingShortcut.withLock { $0 = .on(.escape) }
+        model.serveShortcuts()
+        facts.withValue { $0.health = [.dictate: .needsPermission] }
+        let settings = withDependencies(from: model) { SettingsViewModel(appModel: model) }
+        let watching = Task { await settings.watchShortcutNotices() }
+        await nextRead(of: facts, on: clock)
+        #expect(settings.shortcutNotices == [.dictate: .needsAccessibility])
+
+        await model.pushToTalkKeyDown(at: pressTime)
+        #expect(facts.value.served == [.dictate: fnAlone, .cancel: .escape])
+        facts.withValue { $0.health = [.dictate: .live, .cancel: .hotKeyRefused] }
+        await nextRead(of: facts, on: clock)
+        #expect(settings.shortcutNotices == [.cancel: .hotKeyRefused])
+
+        await model.handleShortcutEvent(.pressed(.cancel, at: pressTime.addingTimeInterval(1)))
+        #expect(facts.value.served == [.dictate: fnAlone])
+        facts.withValue { $0.health = [.dictate: .live] }
+        await nextRead(of: facts, on: clock)
+        #expect(settings.shortcutNotices == [:])
+
+        model.$pushToTalkShortcut.withLock { $0 = .on(optionSpace) }
+        model.$cancelRecordingShortcut.withLock { $0 = .on(optionSpace) }
+        await nextRead(of: facts, on: clock)
+        #expect(settings.shortcutNotices == [.cancel: .yields(to: .dictate)])
+        watching.cancel()
+        await watching.value
+    }
+
+    @Test
     func `Onboarding goes on only with a shortcut that dictation accepts`() {
         let model = makeModel { _ in }
         model.beginOnboardingFlow()
@@ -1474,23 +1508,25 @@ struct AppFeatureRecordingTests {
     }
 
     private func makeModel(clock: TestClock<Duration>, facts: LockIsolated<ShortcutFactsSource>) -> AppModel {
-        makeModel {
-            $0.continuousClock = clock
-            $0.shortcutClient.serve = { triggers, _ in
-                facts.withValue {
-                    $0.served = triggers
-                    $0.health = [:]
-                }
+        makeModel { fake(facts, clock: clock, in: &$0) }
+    }
+
+    private func fake(_ facts: LockIsolated<ShortcutFactsSource>, clock: TestClock<Duration>, in dependencies: inout DependencyValues) {
+        dependencies.continuousClock = clock
+        dependencies.shortcutClient.serve = { triggers, _ in
+            facts.withValue {
+                $0.served = triggers
+                $0.health = [:]
             }
-            $0.shortcutClient.health = { facts.value.health }
-            $0.shortcutClient.isSecureInputEnabled = {
-                facts.withValue {
-                    $0.reads += 1
-                    return $0.isSecureInputEnabled
-                }
-            }
-            $0.shortcutClient.globeKeyAction = { facts.value.globeKeyAction }
         }
+        dependencies.shortcutClient.health = { facts.value.health }
+        dependencies.shortcutClient.isSecureInputEnabled = {
+            facts.withValue {
+                $0.reads += 1
+                return $0.isSecureInputEnabled
+            }
+        }
+        dependencies.shortcutClient.globeKeyAction = { facts.value.globeKeyAction }
     }
 
     private func makeRecordingModel(

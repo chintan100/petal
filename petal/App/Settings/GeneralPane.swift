@@ -65,6 +65,17 @@ struct GeneralPane: View {
                 SettingsCardDivider()
 
                 SettingsControlRow(
+                    title: "Cancel Recording",
+                    description: "Discard the recording at once, without the Esc prompt.",
+                    symbol: "xmark.circle",
+                    tint: .red
+                ) {
+                    recorder(for: .cancel)
+                }
+
+                SettingsCardDivider()
+
+                SettingsControlRow(
                     title: "Send Now",
                     description: "While recording, press ⌃X then ⌃S to stop, paste, and press Return.",
                     symbol: "return",
