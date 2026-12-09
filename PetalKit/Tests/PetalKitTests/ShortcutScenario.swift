@@ -7,13 +7,17 @@ import Testing
 
 struct Scenario: CustomTestStringConvertible, Sendable {
     var testDescription: String
-    var trigger: ShortcutTrigger
+    var triggers: [ShortcutAction: ShortcutTrigger]
     var matcher: ShortcutMatcher
     var steps: [Step]
 
     init(_ name: String, _ trigger: ShortcutTrigger, matcher: ShortcutMatcher = ShortcutMatcher(), _ steps: [Step]) {
+        self.init(name, [.dictate: trigger], matcher: matcher, steps)
+    }
+
+    init(_ name: String, _ triggers: [ShortcutAction: ShortcutTrigger], matcher: ShortcutMatcher = ShortcutMatcher(), _ steps: [Step]) {
         testDescription = name
-        self.trigger = trigger
+        self.triggers = triggers
         self.matcher = matcher
         self.steps = steps
     }
@@ -21,7 +25,7 @@ struct Scenario: CustomTestStringConvertible, Sendable {
     func run() {
         var matcher = matcher
         var keyboard = ShortcutKeyboard()
-        #expect(matcher.setTriggers([.dictate: trigger]) == [])
+        #expect(matcher.setTriggers(triggers) == [])
         for (index, step) in steps.enumerated() {
             guard let output = step.run(on: &matcher, &keyboard) else { continue }
             #expect(output == step.expected, "step \(index + 1): \(step.action) at \(step.time)")
@@ -104,6 +108,7 @@ private extension Step.Posted {
 extension ShortcutTrigger {
     static let fn = trigger(ModifierSet(function: true))
     static let rightCommand = trigger(ModifierSet(command: .right))
+    static let rightCommandV = trigger(ModifierSet(command: .right), kVK_ANSI_V)
     static let leftCommand = trigger(ModifierSet(command: .left))
     static let option = trigger(ModifierSet(option: .either))
     static let controlOption = trigger(ModifierSet(control: .either, option: .either))

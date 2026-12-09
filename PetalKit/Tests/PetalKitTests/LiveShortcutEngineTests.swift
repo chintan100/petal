@@ -265,6 +265,53 @@ struct LiveShortcutEngineTests {
         #expect(engine.health() == [:])
     }
 
+    @Test
+    func `two hot keys each report the press and release of their own action`() async {
+        let events = await reported {
+            engine.serve([.dictate: Self.optionSpace, .pasteLast: Self.commandF5], accessibilityGranted: true)
+            system.keyDown(Self.commandF5Keys)
+            system.keyUp(Self.commandF5Keys)
+            system.keyDown(Self.optionSpaceKeys)
+            system.keyUp(Self.optionSpaceKeys)
+        }
+
+        #expect(system.registered == [Self.optionSpaceKeys, Self.commandF5Keys])
+        #expect(events.map(ActionEdge.init) == [
+            ActionEdge(.pasteLast, .pressed), ActionEdge(.pasteLast, .released),
+            ActionEdge(.dictate, .pressed), ActionEdge(.dictate, .released),
+        ])
+    }
+
+    @Test
+    func `with one trigger on the tap and one hot key, the tap gets only its own trigger`() {
+        engine.serve([.dictate: Self.fn, .pasteLast: Self.optionSpace], accessibilityGranted: true)
+
+        #expect(system.journal == [.tap([.dictate: Self.fn], true), .register(Self.optionSpaceKeys)])
+    }
+
+    @Test
+    func `two actions that swap their hot keys keep both`() async {
+        let events = await reported {
+            engine.serve([.dictate: Self.optionSpace, .pasteLast: Self.commandF5], accessibilityGranted: true)
+            engine.serve([.dictate: Self.commandF5, .pasteLast: Self.optionSpace], accessibilityGranted: true)
+            system.keyDown(Self.optionSpaceKeys)
+        }
+
+        #expect(system.registered == [Self.optionSpaceKeys, Self.commandF5Keys])
+        #expect(engine.health() == [.dictate: .live, .pasteLast: .live])
+        #expect(events.map(ActionEdge.init) == [ActionEdge(.pasteLast, .pressed)])
+    }
+
+    @Test
+    func `each action reports its own health, from the tap or from its hot key`() {
+        system.tapHealth = [.dictate: .needsPermission]
+        engine.serve([.dictate: Self.fn, .pasteLast: Self.optionSpace], accessibilityGranted: false)
+        #expect(engine.health() == [.dictate: .needsPermission, .pasteLast: .live])
+
+        system.dropHotKeys()
+        #expect(engine.health() == [.dictate: .needsPermission, .pasteLast: .hotKeyRefused])
+    }
+
     private func reported(during body: () -> Void) async -> [ShortcutEvent] {
         let stream = engine.events()
         body()
@@ -283,6 +330,22 @@ private enum Edge: Equatable {
         case .pressed: self = .pressed
         case .released: self = .released
         case .abandoned: self = .abandoned
+        }
+    }
+}
+
+private struct ActionEdge: Equatable {
+    var action: ShortcutAction
+    var edge: Edge
+
+    init(_ action: ShortcutAction, _ edge: Edge) {
+        self.action = action
+        self.edge = edge
+    }
+
+    init(_ event: ShortcutEvent) {
+        switch event {
+        case let .pressed(action, _), let .released(action, _), let .abandoned(action): self.init(action, Edge(event))
         }
     }
 }

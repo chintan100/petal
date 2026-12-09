@@ -23,7 +23,11 @@ final class EventTapRig: Sendable {
     var now: TimeInterval { system.read(\.time) }
 
     func serve(_ trigger: ShortcutTrigger?, accessibilityGranted: Bool = true) {
-        host.serve(trigger.map { [.dictate: $0] } ?? [:], accessibilityGranted: accessibilityGranted)
+        serve(trigger.map { [.dictate: $0] } ?? [:], accessibilityGranted: accessibilityGranted)
+    }
+
+    func serve(_ triggers: [ShortcutAction: ShortcutTrigger], accessibilityGranted: Bool = true) {
+        host.serve(triggers, accessibilityGranted: accessibilityGranted)
         sync()
     }
 

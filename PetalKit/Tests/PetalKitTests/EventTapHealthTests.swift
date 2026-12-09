@@ -44,6 +44,14 @@ struct EventTapHealthTests {
     }
 
     @Test
+    func `two actions on one tap each have their own health`() {
+        rig.system.update { $0.canListen = true }
+        rig.serve([.dictate: .fn, .pasteLast: .rightOptionSpace], accessibilityGranted: false)
+
+        #expect(health == [.dictate: .live, .pasteLast: .keyReachesFrontApp])
+    }
+
+    @Test
     func `a tap that the system refuses is not listening, and the serve that makes one is live`() {
         rig.system.update { $0.makesTaps = false }
         rig.serve(.fn)

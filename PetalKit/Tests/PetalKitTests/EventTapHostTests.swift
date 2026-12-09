@@ -34,6 +34,41 @@ struct EventTapHostTests {
     }
 
     @Test
+    func `two triggers on the tap make one tap that swallows for the chord and sees clicks for the lone modifier`() {
+        rig.serve([.dictate: .rightCommand, .pasteLast: .rightOptionSpace])
+
+        #expect(rig.taps == [FakeTapSystem.Tap(options: .defaultTap, mask: Self.keysAndClicks, threadName: EventTapHost.threadName)])
+    }
+
+    @Test
+    func `one tap reports the presses of both actions, and drops only the key of the chord`() {
+        rig.serve([.dictate: .rightCommand, .pasteLast: .rightOptionSpace])
+
+        rig.press(.rightOption)
+        #expect(rig.keyDown(kVK_Space) == .drop)
+        #expect(rig.keyUp(kVK_Space) == .drop)
+        rig.release(.rightOption)
+        rig.press(.rightCommand)
+        rig.wait(for: "the press of dictation") { $0.events.count == 3 }
+        rig.release(.rightCommand)
+
+        #expect(rig.events == [
+            .pressed(.pasteLast, at: rig.now), .released(.pasteLast, at: rig.now),
+            .pressed(.dictate, at: rig.now), .released(.dictate, at: rig.now),
+        ])
+    }
+
+    @Test
+    func `removing the chord of one action leaves a tap that only listens for the other`() {
+        rig.serve([.dictate: .rightCommand, .pasteLast: .rightOptionSpace])
+        rig.serve([.dictate: .rightCommand])
+
+        #expect(rig.taps.map(\.options) == [.defaultTap, .listenOnly])
+        #expect(rig.taps.map(\.isRemoved) == [true, false])
+        #expect(rig.taps.last?.mask == Self.keysAndClicks)
+    }
+
+    @Test
     func `no trigger makes no tap, and neither does a trigger without Accessibility and without Input Monitoring`() {
         rig.serve(nil)
         rig.serve(.fn, accessibilityGranted: false)
