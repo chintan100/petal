@@ -17,6 +17,7 @@ public extension KeyCode {
 public enum ShortcutRefusal: Hashable, Sendable {
     case needsModifier
     case needsKey
+    case alsoFires(ShortcutAction)
 }
 
 public extension ShortcutAction {
