@@ -34,6 +34,11 @@ struct ShortcutRecordingTests {
         scenario.run()
     }
 
+    @Test(arguments: pasteRefusals)
+    func `the paste recorder refuses a press without a key and a typing key alone or twice, and records a key with a modifier or F13 twice`(scenario: RecordingScenario) {
+        scenario.run()
+    }
+
     @Test(arguments: keysTaken)
     func `a key that went down without reaching the recorder stores nothing and shows the hint`(scenario: RecordingScenario) {
         scenario.run()
@@ -454,6 +459,43 @@ private let refusals: [RecordingScenario] = [
         .at(0.2, .release(.leftOption), .hint),
         .at(0.3, .keyUp(kVK_ANSI_A), .hint),
         .at(0.8, .advance, .hint),
+    ]),
+]
+
+private let pasteRefusals: [RecordingScenario] = [
+    RecordingScenario("a modifier alone needs a key", for: .pasteLast, [
+        .at(0, .press(.rightCommand), .showing(ModifierSet(command: .right))),
+        .at(0.1, .release(.rightCommand), .showing(ModifierSet(command: .right))),
+        .at(0.6, .advance, .refused(.trigger(.needsKey))),
+    ]),
+    RecordingScenario("fn twice needs a key, and the hint stays after fn is up", for: .pasteLast, [
+        .at(0, .press(.function), .showing(fn)),
+        .at(0.1, .release(.function), .showing(fn)),
+        .at(0.2, .press(.function), .refused(.trigger(.needsKey))),
+        .at(0.3, .release(.function), .refused(.trigger(.needsKey))),
+        .at(1, .advance, .refused(.trigger(.needsKey))),
+    ]),
+    RecordingScenario("a letter alone needs a modifier", for: .pasteLast, [
+        .at(0, .keyDown(kVK_ANSI_V), .showing(ModifierSet(), kVK_ANSI_V)),
+        .at(0.1, .keyUp(kVK_ANSI_V), .showing(ModifierSet(), kVK_ANSI_V)),
+        .at(0.6, .advance, .hint),
+    ]),
+    RecordingScenario("Space pressed twice needs a modifier", for: .pasteLast, [
+        .at(0, .keyDown(kVK_Space), .showing(ModifierSet(), kVK_Space)),
+        .at(0.1, .keyUp(kVK_Space), .showing(ModifierSet(), kVK_Space)),
+        .at(0.2, .keyDown(kVK_Space), .hint),
+        .at(0.3, .keyUp(kVK_Space), .hint),
+        .at(1, .advance, .hint),
+    ]),
+    RecordingScenario("a key with a modifier", for: .pasteLast, [
+        .at(0, .press(.leftCommand), .showing(ModifierSet(command: .either))),
+        .at(0.1, .press(.leftShift), .showing(ModifierSet(shift: .either, command: .either))),
+        .at(0.2, .keyDown(kVK_ANSI_V), .recorded(ModifierSet(shift: .either, command: .either), kVK_ANSI_V)),
+    ]),
+    RecordingScenario("a key pressed twice", for: .pasteLast, [
+        .at(0, .keyDown(kVK_F13), .showing(ModifierSet(), kVK_F13)),
+        .at(0.1, .keyUp(kVK_F13), .showing(ModifierSet(), kVK_F13)),
+        .at(0.3, .keyDown(kVK_F13), .recordedTwice(kVK_F13)),
     ]),
 ]
 

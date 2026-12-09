@@ -43,6 +43,7 @@ struct RecorderFaceTests {
 
     @Test(arguments: [
         (ShortcutRecording.Refusal.trigger(.needsModifier), "Add ⌃, ⌥, ⌘ or fn to this key."),
+        (.trigger(.needsKey), "Add a key, such as Space or a letter."),
         (.bothSides, "Use one side of that modifier."),
         (.keyTaken, "macOS or another app uses that key."),
     ])

@@ -189,6 +189,7 @@ extension ShortcutRecording.Refusal {
     var text: String {
         switch self {
         case .trigger(.needsModifier): "Add ⌃, ⌥, ⌘ or fn to this key."
+        case .trigger(.needsKey): "Add a key, such as Space or a letter."
         case .bothSides: "Use one side of that modifier."
         case .keyTaken: "macOS or another app uses that key."
         }

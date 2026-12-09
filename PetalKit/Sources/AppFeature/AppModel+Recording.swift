@@ -369,6 +369,7 @@ extension AppModel {
         case let .pressed(.dictate, time): await pushToTalkKeyDown(at: time)
         case let .released(.dictate, time): await pushToTalkKeyUp(at: time)
         case .abandoned(.dictate): await pushToTalkAbandoned()
+        case .pressed(.pasteLast, _), .released(.pasteLast, _), .abandoned(.pasteLast): break
         }
     }
 

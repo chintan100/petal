@@ -148,6 +148,13 @@ public enum SingleKey: Hashable, Sendable {
 public enum ShortcutTrigger: Hashable, Sendable {
     case chord(KeyChord)
     case doubleTap(SingleKey)
+
+    public var onePress: KeyChord {
+        switch self {
+        case let .chord(chord): chord
+        case let .doubleTap(single): single.chord
+        }
+    }
 }
 
 public enum ShortcutSetting: Hashable, Sendable {
@@ -177,6 +184,7 @@ extension ShortcutSetting: RawRepresentable {
 
 public enum ShortcutAction: String, Hashable, Sendable, CaseIterable {
     case dictate
+    case pasteLast
 }
 
 private struct StoredShortcut: Codable {

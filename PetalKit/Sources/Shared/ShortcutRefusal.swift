@@ -16,21 +16,36 @@ public extension KeyCode {
 
 public enum ShortcutRefusal: Hashable, Sendable {
     case needsModifier
+    case needsKey
 }
 
 public extension ShortcutAction {
     func refusal(of trigger: ShortcutTrigger) -> ShortcutRefusal? {
         switch self {
         case .dictate:
-            guard case let .chord(chord) = trigger, let key = chord.key, !key.mayStandAlone,
-                  !chord.modifiers.hasModifierOtherThanShift
-            else { return nil }
-            return .needsModifier
+            if case let .chord(chord) = trigger, chord.occursInTyping { return .needsModifier }
+            return nil
+        case .pasteLast:
+            return trigger.refusalForAnIrreversibleAction
         }
     }
 
     func acceptedTrigger(in setting: ShortcutSetting) -> ShortcutTrigger? {
         setting.trigger.flatMap { refusal(of: $0) == nil ? $0 : nil }
+    }
+}
+
+private extension ShortcutTrigger {
+    var refusalForAnIrreversibleAction: ShortcutRefusal? {
+        if onePress.key == nil { return .needsKey }
+        return onePress.occursInTyping ? .needsModifier : nil
+    }
+}
+
+private extension KeyChord {
+    var occursInTyping: Bool {
+        guard let key else { return false }
+        return !key.mayStandAlone && !modifiers.hasModifierOtherThanShift
     }
 }
 

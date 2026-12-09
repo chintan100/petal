@@ -189,7 +189,7 @@ struct ShortcutRecording: Equatable, Sendable {
     }
 
     private mutating func finish(_ trigger: ShortcutTrigger) {
-        if !trigger.hasKey, takenKeys.isAnyDown {
+        if trigger.onePress.key == nil, takenKeys.isAnyDown {
             refuse(.keyTaken)
         } else if let refusal = action.refusal(of: trigger) {
             refuse(.trigger(refusal))
@@ -262,15 +262,6 @@ private struct TakenKeys: Equatable, Sendable {
 
     private func isTaken(_ key: KeyCode) -> Bool {
         shown.contains(key) && keys[key] == nil
-    }
-}
-
-private extension ShortcutTrigger {
-    var hasKey: Bool {
-        switch self {
-        case let .chord(chord): chord.key != nil
-        case let .doubleTap(single): single.chord.key != nil
-        }
     }
 }
 

@@ -51,15 +51,6 @@ extension ShortcutSetting {
     }
 }
 
-private extension ShortcutTrigger {
-    var onePress: KeyChord {
-        switch self {
-        case let .chord(chord): chord
-        case let .doubleTap(single): single.chord
-        }
-    }
-}
-
 private extension KeyboardShortcuts.Shortcut {
     func fires(on chord: KeyChord) -> Bool {
         guard let key = chord.key else { return false }
